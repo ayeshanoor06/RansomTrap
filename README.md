@@ -9,7 +9,7 @@ Roadmap
 [x] Phase 2: entropy and burst detection
 [x] Phase 3: canary files
 [x] Phase 4: safe ransomware simulator
-[ ] Phase 5: process attribution and suspend/kill
+[x] Phase 5: process attribution and suspend/kill
 [ ] Phase 6: threat scoring engine
 [ ] Phase 7: shadow vault and restore
 [ ] Phase 8: Telegram alerts
