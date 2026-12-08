@@ -17,7 +17,7 @@ from entropy import file_entropy
 
 def print_signal(name: str, detail: str) -> None:
     ts = datetime.now().strftime("%H:%M:%S.%f")[:-3]
-    print(f"[{ts}] !! {name:<13} {detail}", flush=True)
+    print(f"[{ts}] !! {name:<16} {detail}", flush=True)
 
 
 class Analyzer:
@@ -51,6 +51,8 @@ class Analyzer:
         old = self.baseline.pop(src, None)
         if old is not None:
             self.baseline[dest] = old      # keep history across renames
+        # A rename is the same file, not a new one, so don't count it twice.
+        self.activity = deque((t, dest if p == src else p) for t, p in self.activity)
         self._track(dest)
         self._check_entropy(dest)
 
@@ -86,7 +88,12 @@ class Analyzer:
         before = self.baseline.get(path)
         self.baseline[path] = now_entropy
         if before is None:
-            return  # new file: nothing to compare against
+            # No history for this path. Some ransomware writes a NEW encrypted copy
+            # and deletes the original, so a high-entropy newcomer is suspicious.
+            # Weaker signal: downloaded .zip/.jpg files look the same.
+            if now_entropy >= config.ENTROPY_HIGH:
+                self.on_signal("HIGH_ENTROPY_NEW", f"{path}  {now_entropy:.2f}")
+            return
 
         # Requiring a jump (not just a high value) avoids flagging files that
         # were already compressed, such as .zip, .jpg and .docx.
