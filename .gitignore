@@ -1,6 +1,20 @@
-@"
+# Virtual environment
 venv/
 .venv/
+
+# Python cache
 __pycache__/
 *.pyc
+
+# Secrets (Telegram token etc. will go here later)
+.env
+
+# Local data
+*.db
 *.log
+
+# Editor
+.vscode/
+
+# Simulator encryption key
+simulator/sim.key
