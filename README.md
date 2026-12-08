@@ -7,8 +7,8 @@ Status: in development. Test only inside a sandbox folder.
 Roadmap
 [x] Phase 1: folder watcher
 [x] Phase 2: entropy and burst detection
-[ ] Phase 3: canary files
-[ ] Phase 4: safe ransomware simulator
+[x] Phase 3: canary files
+[x] Phase 4: safe ransomware simulator
 [ ] Phase 5: process attribution and suspend/kill
 [ ] Phase 6: threat scoring engine
 [ ] Phase 7: shadow vault and restore
