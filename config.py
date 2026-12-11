@@ -23,10 +23,9 @@ CANARY_QUIET_SECONDS = 2.0    # ignore events caused by our own writes
 
 # ---------------- Phase 5: process attribution and response ----------------
 RESPONSE_MODE = "alert"                  # alert | suspend | kill  (override: python monitor.py --mode suspend)
-RESPONSE_TRIGGERS = {"CANARY", "BURST"}  # temporary rule; Phase 6 replaces it with a score
 RESPONSE_WINDOW_SECONDS = 2.0            # "recent writes" window used to rank processes
 RESPONSE_MIN_WRITE_BYTES = 8_000         # ignore processes that wrote less than this recently
-RESPONSE_IDENTIFY_TIMEOUT = 3.0          # how long to keep looking for a suspect
+RESPONSE_IDENTIFY_TIMEOUT = 4.0          # how long to keep looking for a suspect
 RESPONSE_COOLDOWN_SECONDS = 15.0         # minimum gap between automatic responses
 TRACKER_INTERVAL_SECONDS = 0.25          # how often process write counters are sampled
 TRACKER_HISTORY_SECONDS = 30.0           # history kept to learn each process's normal rate
@@ -37,3 +36,33 @@ PROTECTED_PROCESSES = {
     "services.exe", "lsass.exe", "svchost.exe", "dwm.exe", "explorer.exe",
     "fontdrvhost.exe", "msmpeng.exe", "securityhealthservice.exe", "searchindexer.exe",
 }
+
+# Confidence gate: a suspect must have written roughly as many bytes as appeared
+# in the protected folder during the same window (ratio = process / folder).
+# A loud but unrelated process (browser, updater) falls outside this band and is left alone.
+RESPONSE_MATCH_MIN_RATIO = 0.6
+RESPONSE_MATCH_MAX_RATIO = 2.0
+
+# Safety net so the demo never freezes the tools you run it from. NOTE: this is by
+# NAME only, so real malware could masquerade as one of these. A production tool
+# would verify the executable's path and digital signature instead.
+DEMO_SAFE_PROCESSES = {
+    "code.exe", "pet.exe", "chrome.exe", "msedge.exe", "firefox.exe",
+    "windowsterminal.exe", "openconsole.exe", "conhost.exe",
+}
+
+# Browsers and editors are multi-process. A suspect with more related processes
+# than this is refused (alert only), because freezing a big tree is rarely right.
+RESPONSE_MAX_TREE_PROCESSES = 3
+
+TRACKER_YOUNG_SECONDS = 10.0            # processes younger than this count all their writes as recent
+
+# ---------------- Phase 6: threat scoring ----------------
+# Each signal adds points. Points from the last SCORE_WINDOW_SECONDS are summed,
+# with a cap per signal type so one noisy signal can never reach the threshold alone.
+SCORE_WINDOW_SECONDS = 30.0
+SCORE_WEIGHTS = {"CANARY": 50, "BURST": 30, "ENTROPY_JUMP": 10, "HIGH_ENTROPY_NEW": 4}
+SCORE_CAPS    = {"CANARY": 150, "BURST": 30, "ENTROPY_JUMP": 70, "HIGH_ENTROPY_NEW": 40}
+SCORE_LEVEL_WATCH = 30           # printed as WATCH
+SCORE_LEVEL_SUSPICIOUS = 60      # printed as SUSPICIOUS
+SCORE_RESPONSE_THRESHOLD = 100   # CRITICAL: starts the response engine

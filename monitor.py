@@ -1,9 +1,10 @@
-"""RansomTrap - Phase 5: watcher + analyzer + canaries + process response.
+"""RansomTrap - Phase 6: watcher + analyzer + canaries + scoring + response.
 
 Run:  python monitor.py [--mode alert|suspend|kill]
 Stop: Ctrl+C (or type q + Enter)
 """
 import argparse
+import os
 import time
 from datetime import datetime
 
@@ -15,6 +16,16 @@ from analyzer import Analyzer, print_signal
 from canary import CanaryManager
 from process_tracker import ProcessTracker
 from response import Responder
+from scorer import ThreatScorer
+
+
+def lag_note(path: str) -> str:
+    """How long ago the file was last written. A big number means events arrive late."""
+    try:
+        lag = time.time() - os.stat(path).st_mtime
+    except OSError:
+        return ""
+    return f"   [lag {lag:.2f}s]" if lag > 0.25 else ""
 
 
 def log(kind: str, detail: str) -> None:
@@ -31,7 +42,7 @@ class RansomTrapHandler(FileSystemEventHandler):
         if event.is_directory:
             self.canary.deploy_in(event.src_path)    # protect new folders too
             return
-        log("CREATED", event.src_path)
+        log("CREATED", event.src_path + lag_note(event.src_path))
         if self.canary.is_canary(event.src_path):
             self.canary.on_event("created", event.src_path)
             return
@@ -65,12 +76,11 @@ class RansomTrapHandler(FileSystemEventHandler):
         self.analyzer.on_moved(event.src_path, event.dest_path)
 
 
-def make_router(responder: Responder):
-    """Print every signal; start the response for the trigger signals."""
+def make_router(scorer: ThreatScorer):
+    """Print every signal and feed it to the threat scorer."""
     def route(name: str, detail: str) -> None:
         print_signal(name, detail)
-        if name in config.RESPONSE_TRIGGERS:
-            responder.trigger(f"{name}: {detail}")
+        scorer.add(name, detail)
     return route
 
 
@@ -82,7 +92,19 @@ def command_loop(responder: Responder) -> None:
             while True:
                 time.sleep(1)
         if cmd == "k":
-            responder.kill_suspended()
+            names = responder.suspended_summary()
+            if not names:
+                print("Nothing is suspended.")
+                continue
+            print("About to KILL: " + ", ".join(names))
+            try:
+                answer = input("Type y to confirm: ").strip().lower()
+            except EOFError:
+                answer = "n"
+            if answer == "y":
+                responder.kill_suspended()
+            else:
+                print("Cancelled. They stay suspended (r = resume).")
         elif cmd == "r":
             responder.resume_all()
         elif cmd == "q":
@@ -99,11 +121,13 @@ def main() -> None:
     tracker = ProcessTracker()
     tracker.start()
     responder = Responder(tracker, args.mode)
-    route = make_router(responder)
+    scorer = ThreatScorer(on_critical=responder.trigger)
+    route = make_router(scorer)
 
     canary = CanaryManager(on_signal=route)
     placed = canary.deploy(config.WATCH_DIR)     # before the observer starts
     analyzer = Analyzer(on_signal=route)
+    responder.attach_analyzer(analyzer)
     known = analyzer.scan_existing(config.WATCH_DIR)
 
     observer = Observer()

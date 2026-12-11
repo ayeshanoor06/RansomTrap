@@ -10,7 +10,7 @@ Roadmap
 [x] Phase 3: canary files
 [x] Phase 4: safe ransomware simulator
 [x] Phase 5: process attribution and suspend/kill
-[ ] Phase 6: threat scoring engine
+[x] Phase 6: threat scoring engine
 [ ] Phase 7: shadow vault and restore
 [ ] Phase 8: Telegram alerts
 [ ] Phase 9: live dashboard
