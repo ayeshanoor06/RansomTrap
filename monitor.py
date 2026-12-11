@@ -111,17 +111,41 @@ def command_loop(responder: Responder) -> None:
             return
 
 
+def settle_suspended(responder: Responder) -> None:
+    """On exit, never silently release a frozen process: ask what to do with it."""
+    names = responder.suspended_summary()
+    if not names:
+        return
+    print("\nStill suspended: " + ", ".join(names))
+    print("WARNING: resuming lets that process keep running.")
+    try:
+        answer = input("Kill them (k) or resume them (r)? [r]: ").strip().lower()
+    except (EOFError, KeyboardInterrupt):
+        answer = "r"
+    if answer == "k":
+        responder.kill_suspended()
+    else:
+        responder.resume_all()
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="RansomTrap monitor")
     ap.add_argument("--mode", choices=["alert", "suspend", "kill"], default=config.RESPONSE_MODE)
+    ap.add_argument("--no-tracker", action="store_true",
+                    help="diagnostic: turn process sampling off (no response possible)")
     args = ap.parse_args()
 
     config.WATCH_DIR.mkdir(parents=True, exist_ok=True)
 
     tracker = ProcessTracker()
-    tracker.start()
+    if not args.no_tracker:
+        tracker.start()
     responder = Responder(tracker, args.mode)
-    scorer = ThreatScorer(on_critical=responder.trigger)
+    if args.no_tracker:
+        on_critical = lambda reason: print(f">> CRITICAL ({reason}); response disabled by --no-tracker")
+    else:
+        on_critical = responder.trigger
+    scorer = ThreatScorer(on_critical=on_critical)
     route = make_router(scorer)
 
     canary = CanaryManager(on_signal=route)
@@ -135,6 +159,8 @@ def main() -> None:
     observer.start()
     print(f"RansomTrap watching: {config.WATCH_DIR}")
     print(f"Response mode: {args.mode}")
+    if args.no_tracker:
+        print("DIAGNOSTIC: process sampling is OFF, so nothing can be suspended or killed.")
     print(f"Canary files in place: {placed}")
     print(f"Baseline recorded for {known} existing file(s).")
     print("Commands: k = kill suspended | r = resume suspended | q = quit. Ctrl+C also stops.\n")
@@ -145,7 +171,7 @@ def main() -> None:
         pass
     finally:
         print("\nStopping...")
-        responder.resume_all()                   # never leave a process frozen
+        settle_suspended(responder)
         tracker.stop()
         observer.stop()
         observer.join()
