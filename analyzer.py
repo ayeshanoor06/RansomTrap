@@ -6,6 +6,7 @@ Two signals so far:
 
 In Phase 6 these signals will feed a scoring engine instead of printing.
 """
+import os
 import time
 from collections import deque
 from datetime import datetime
@@ -20,11 +21,32 @@ def print_signal(name: str, detail: str) -> None:
     print(f"[{ts}] !! {name:<16} {detail}", flush=True)
 
 
+def scan_recent_bytes(root, window: float) -> int:
+    """Bytes in files under `root` modified within the last `window` seconds.
+
+    Reads file timestamps directly, so unlike the event stream it cannot fall
+    behind when the monitor is busy. Fine for a sandbox folder; a very large
+    protected tree would need an index instead of a full scan.
+    """
+    cutoff = time.time() - window
+    total = 0
+    for dirpath, _dirs, files in os.walk(root):
+        for name in files:
+            try:
+                st = os.stat(os.path.join(dirpath, name))
+            except OSError:
+                continue
+            if st.st_mtime >= cutoff:
+                total += st.st_size
+    return total
+
+
 class Analyzer:
     def __init__(self, on_signal=print_signal):
         self.on_signal = on_signal
         self.baseline = {}          # path -> last known entropy
         self.activity = deque()     # (timestamp, path) inside the burst window
+        self.sizes = {}             # path -> last seen size in bytes
         self._last_burst = float("-inf")
 
     # ---------- startup ----------
@@ -58,11 +80,26 @@ class Analyzer:
 
     def on_deleted(self, path: str) -> None:
         self.baseline.pop(path, None)
+        self.sizes.pop(path, None)
+
+    def recent_changed_bytes(self, window: float) -> int:
+        """Total size of the distinct files created/changed in the last `window` seconds.
+
+        The responder compares this with what each process wrote, to tell the real
+        culprit from a merely noisy program."""
+        cutoff = time.monotonic() - window
+        snapshot = list(self.activity)   # copy, because the watcher thread keeps appending
+        unique = {p for t, p in snapshot if t >= cutoff}
+        return sum(self.sizes.get(p, 0) for p in unique)
 
     # ---------- detection logic ----------
     def _track(self, path: str) -> None:
         now = time.monotonic()
         self.activity.append((now, path))
+        try:
+            self.sizes[path] = os.path.getsize(path)
+        except OSError:
+            pass                  # already renamed or deleted
         cutoff = now - config.BURST_WINDOW_SECONDS
         while self.activity and self.activity[0][0] < cutoff:
             self.activity.popleft()
