@@ -120,7 +120,7 @@ class Responder:
         deadline = time.time() + config.RESPONSE_IDENTIFY_TIMEOUT
         suspect, seen, expected = None, [], 0
         while time.time() < deadline and suspect is None:
-            if time.time() - self.tracker.last_sample > 0.3:
+            if time.time() - self.tracker.last_sample > 0.1:
                 self.tracker.sample()
             seen = self.tracker.candidates(window)
             expected = scan_recent_bytes(config.WATCH_DIR, window)

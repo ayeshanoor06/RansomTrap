@@ -37,6 +37,9 @@ class ProcessTracker:
     def __init__(self):
         self._hist = {}     # pid -> deque[(time, cumulative bytes written)]
         self._info = {}     # pid -> (name, create_time)
+        self._denied = {}   # pid -> create_time of processes we may not inspect
+        self.last_sample = 0.0
+        self.last_duration = 0.0
         self._lock = threading.Lock()
         self._stop = threading.Event()
 
@@ -52,28 +55,52 @@ class ProcessTracker:
             self.sample()
 
     def sample(self) -> None:
-        now = time.time()
-        live = set()
+        """One sweep of every process's write counter.
+
+        Speed matters here. Asking psutil for each process's name on every sweep is
+        very slow on Windows (hundreds of ms), so names and start times are looked
+        up once per process and cached; a sweep then only reads the write counters.
+        """
+        began = time.time()
+        live, denied_seen = set(), set()
         with self._lock:
-            for proc in psutil.process_iter(["pid", "name", "create_time"]):
-                pid = proc.info["pid"]
+            for proc in psutil.process_iter():
+                pid = proc.pid
+                try:
+                    ctime = proc.create_time()      # cached inside psutil after the first call
+                except psutil.Error:
+                    continue
+                if self._denied.get(pid) == ctime:
+                    denied_seen.add(pid)            # can't inspect it, so can't act on it either
+                    continue
                 try:
                     total = _written(proc.io_counters())
+                except psutil.AccessDenied:
+                    self._denied[pid] = ctime
+                    denied_seen.add(pid)
+                    continue
                 except (psutil.Error, OSError):
-                    continue        # no permission or process just exited
-                ctime = proc.info.get("create_time") or 0.0
-                if pid in self._info and self._info[pid][1] != ctime:
-                    self._hist.pop(pid, None)       # PID was reused by a new process
-                self._info[pid] = (proc.info.get("name") or "?", ctime)
+                    continue                        # process just exited
+                known = self._info.get(pid)
+                if known is None or known[1] != ctime:      # new process, or PID reused
+                    self._hist.pop(pid, None)
+                    try:
+                        name = proc.name() or "?"
+                    except psutil.Error:
+                        name = "?"
+                    self._info[pid] = (name, ctime)
                 live.add(pid)
                 dq = self._hist.setdefault(pid, deque())
-                dq.append((now, total))
-                while dq and now - dq[0][0] > config.TRACKER_HISTORY_SECONDS:
+                dq.append((began, total))
+                while dq and began - dq[0][0] > config.TRACKER_HISTORY_SECONDS:
                     dq.popleft()
             for pid in list(self._hist):
                 if pid not in live:
                     del self._hist[pid]
                     self._info.pop(pid, None)
+            self._denied = {p: c for p, c in self._denied.items() if p in denied_seen}
+        self.last_sample = time.time()
+        self.last_duration = self.last_sample - began
 
     def candidates(self, window: float) -> list:
         """Processes ranked by how far recent writes exceed their normal rate."""
@@ -91,9 +118,12 @@ class ProcessTracker:
                     else:
                         break
                 if old is None:
-                    if ctime < cutoff:
-                        continue                    # old process, no history: can't judge
-                    recent, base_rate, elapsed = latest_b, 0.0, window   # brand new process
+                    # No sample from before the window. Two cases:
+                    if now - ctime <= config.TRACKER_YOUNG_SECONDS:
+                        recent = latest_b           # young process: its counter IS its recent writes
+                    else:
+                        recent = latest_b - dq[0][1]    # older, first seen late: writes since first seen
+                    base_rate, elapsed = 0.0, window
                 else:
                     recent = latest_b - old[1]
                     span = old[0] - dq[0][0]
