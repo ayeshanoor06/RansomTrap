@@ -40,6 +40,9 @@ class ProcessTracker:
         self._denied = {}   # pid -> create_time of processes we may not inspect
         self.last_sample = 0.0
         self.last_duration = 0.0
+        self._procs = {}    # pid -> psutil.Process from the last full sweep
+        self.last_hot_duration = 0.0
+        self.last_hot_count = 0
         self._lock = threading.Lock()
         self._stop = threading.Event()
 
@@ -55,52 +58,94 @@ class ProcessTracker:
             self.sample()
 
     def sample(self) -> None:
-        """One sweep of every process's write counter.
+        """One full sweep of every process's write counter (slow on Windows).
 
-        Speed matters here. Asking psutil for each process's name on every sweep is
-        very slow on Windows (hundreds of ms), so names and start times are looked
-        up once per process and cached; a sweep then only reads the write counters.
+        The slow reading happens WITHOUT holding the lock, so the response engine
+        is never blocked waiting for a sweep to finish.
         """
         began = time.time()
-        live, denied_seen = set(), set()
-        with self._lock:
-            for proc in psutil.process_iter():
-                pid = proc.pid
+        reads, procs, denied_seen = [], {}, set()
+        for proc in psutil.process_iter():
+            pid = proc.pid
+            try:
+                ctime = proc.create_time()          # cached inside psutil after the first call
+            except psutil.Error:
+                continue
+            if self._denied.get(pid) == ctime:
+                denied_seen.add(pid)                # can't inspect it, so can't act on it either
+                continue
+            try:
+                total = _written(proc.io_counters())
+            except psutil.AccessDenied:
+                self._denied[pid] = ctime
+                denied_seen.add(pid)
+                continue
+            except (psutil.Error, OSError):
+                continue                            # process just exited
+            stamp = time.time()                     # a sweep is slow, so stamp each read
+            known = self._info.get(pid)
+            name = known[0] if known and known[1] == ctime else None
+            if name is None:
                 try:
-                    ctime = proc.create_time()      # cached inside psutil after the first call
+                    name = proc.name() or "?"
                 except psutil.Error:
-                    continue
-                if self._denied.get(pid) == ctime:
-                    denied_seen.add(pid)            # can't inspect it, so can't act on it either
-                    continue
-                try:
-                    total = _written(proc.io_counters())
-                except psutil.AccessDenied:
-                    self._denied[pid] = ctime
-                    denied_seen.add(pid)
-                    continue
-                except (psutil.Error, OSError):
-                    continue                        # process just exited
+                    name = "?"
+            procs[pid] = proc
+            reads.append((pid, name, ctime, stamp, total))
+
+        with self._lock:                            # merging is fast
+            live = set()
+            for pid, name, ctime, stamp, total in reads:
                 known = self._info.get(pid)
                 if known is None or known[1] != ctime:      # new process, or PID reused
                     self._hist.pop(pid, None)
-                    try:
-                        name = proc.name() or "?"
-                    except psutil.Error:
-                        name = "?"
-                    self._info[pid] = (name, ctime)
+                self._info[pid] = (name, ctime)
                 live.add(pid)
                 dq = self._hist.setdefault(pid, deque())
-                dq.append((began, total))
-                while dq and began - dq[0][0] > config.TRACKER_HISTORY_SECONDS:
+                dq.append((stamp, total))
+                while dq and stamp - dq[0][0] > config.TRACKER_HISTORY_SECONDS:
                     dq.popleft()
             for pid in list(self._hist):
                 if pid not in live:
                     del self._hist[pid]
                     self._info.pop(pid, None)
+            self._procs = procs
             self._denied = {p: c for p, c in self._denied.items() if p in denied_seen}
         self.last_sample = time.time()
         self.last_duration = self.last_sample - began
+
+    def refresh_hot(self) -> None:
+        """Fast re-read of the likeliest culprits only: processes that started recently
+        or were writing at the last sweep. A handful of calls instead of a full sweep,
+        so the response engine gets fresh numbers in milliseconds."""
+        began = time.time()
+        with self._lock:
+            picked = []
+            for pid, dq in self._hist.items():
+                proc = self._procs.get(pid)
+                if proc is None:
+                    continue
+                age = began - self._info[pid][1]
+                delta = dq[-1][1] - dq[-2][1] if len(dq) >= 2 else 0
+                if age <= config.TRACKER_HOT_YOUNG_SECONDS:
+                    picked.append((0, age, pid, proc))        # young first, youngest first
+                elif delta > 0:
+                    picked.append((1, -delta, pid, proc))     # then the biggest recent writers
+            picked.sort(key=lambda item: (item[0], item[1]))
+            targets = [(pid, proc) for _, _, pid, proc in picked[:config.TRACKER_HOT_MAX]]
+        reads = []
+        for pid, proc in targets:
+            try:
+                reads.append((pid, time.time(), _written(proc.io_counters())))
+            except (psutil.Error, OSError):
+                continue
+        with self._lock:
+            for pid, stamp, total in reads:
+                dq = self._hist.get(pid)
+                if dq is not None and stamp >= dq[-1][0]:    # keep timestamps in order
+                    dq.append((stamp, total))
+        self.last_hot_count = len(targets)
+        self.last_hot_duration = time.time() - began
 
     def candidates(self, window: float) -> list:
         """Processes ranked by how far recent writes exceed their normal rate."""

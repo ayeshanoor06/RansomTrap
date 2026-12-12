@@ -67,3 +67,6 @@ SCORE_CAPS    = {"CANARY": 150, "BURST": 30, "ENTROPY_JUMP": 70, "HIGH_ENTROPY_N
 SCORE_LEVEL_WATCH = 30           # printed as WATCH
 SCORE_LEVEL_SUSPICIOUS = 60      # printed as SUSPICIOUS
 SCORE_RESPONSE_THRESHOLD = 100   # CRITICAL: starts the response engine
+
+TRACKER_HOT_YOUNG_SECONDS = 60.0        # quick refresh covers processes younger than this, plus any that were writing
+TRACKER_HOT_MAX = 30                    # the quick refresh never reads more processes than this
