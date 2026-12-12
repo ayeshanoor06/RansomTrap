@@ -20,6 +20,7 @@ ENTROPY_JUMP = 2.0            # minimum rise versus the file's previous entropy
 CANARY_NAMES = ["!_passwords_backup.docx", "!_tax_records_2025.xlsx"]
 CANARY_HIDDEN = True          # hide them from normal users (Windows hidden attribute)
 CANARY_QUIET_SECONDS = 2.0    # ignore events caused by our own writes
+CANARY_POLL_SECONDS = 0.05     # fast path: re-check every canary this often, independent of file events
 
 # ---------------- Phase 5: process attribution and response ----------------
 RESPONSE_MODE = "alert"                  # alert | suspend | kill  (override: python monitor.py --mode suspend)
