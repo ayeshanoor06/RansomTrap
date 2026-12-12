@@ -76,8 +76,10 @@ class Responder:
 
     def _log_writers(self, seen: list, expected: int) -> None:
         rlog(f"Folder changed {expected // 1024} KB in the last "
-             f"{config.RESPONSE_WINDOW_SECONDS:.0f}s | process sampling ~"
-             f"{self.tracker.last_duration * 1000:.0f} ms | top writers:")
+             f"{config.RESPONSE_WINDOW_SECONDS:.0f}s | full sweep ~"
+             f"{self.tracker.last_duration * 1000:.0f} ms, quick refresh ~"
+             f"{self.tracker.last_hot_duration * 1000:.0f} ms "
+             f"({self.tracker.last_hot_count} processes) | top writers:")
         for c in seen[:5]:
             ratio = c.written / expected if expected else 0.0
             tag = "  (protected)" if self._is_protected(c) else ""
@@ -120,8 +122,7 @@ class Responder:
         deadline = time.time() + config.RESPONSE_IDENTIFY_TIMEOUT
         suspect, seen, expected = None, [], 0
         while time.time() < deadline and suspect is None:
-            if time.time() - self.tracker.last_sample > 0.1:
-                self.tracker.sample()
+            self.tracker.refresh_hot()
             seen = self.tracker.candidates(window)
             expected = scan_recent_bytes(config.WATCH_DIR, window)
             eligible = [c for c in seen
