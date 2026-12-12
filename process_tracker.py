@@ -106,10 +106,12 @@ class ProcessTracker:
                 while dq and stamp - dq[0][0] > config.TRACKER_HISTORY_SECONDS:
                     dq.popleft()
             for pid in list(self._hist):
-                if pid not in live:
+                # keep anything the quick refresh sampled after this sweep began
+                if pid not in live and self._hist[pid][-1][0] < began:
                     del self._hist[pid]
                     self._info.pop(pid, None)
-            self._procs = procs
+                    self._procs.pop(pid, None)
+            self._procs.update(procs)
             self._denied = {p: c for p, c in self._denied.items() if p in denied_seen}
         self.last_sample = time.time()
         self.last_duration = self.last_sample - began
@@ -119,6 +121,36 @@ class ProcessTracker:
         or were writing at the last sweep. A handful of calls instead of a full sweep,
         so the response engine gets fresh numbers in milliseconds."""
         began = time.time()
+
+        # Brand-new processes: listing processes is cheap (~5 ms), and only the few
+        # that no sweep has seen yet need their counters read.
+        discovered = []
+        for proc in psutil.process_iter():
+            pid = proc.pid
+            if pid in self._hist or pid in self._denied:
+                continue
+            try:
+                ctime = proc.create_time()
+            except psutil.Error:
+                continue
+            try:
+                total = _written(proc.io_counters())
+            except psutil.AccessDenied:
+                self._denied[pid] = ctime
+                continue
+            except (psutil.Error, OSError):
+                continue
+            try:
+                name = proc.name() or "?"
+            except psutil.Error:
+                name = "?"
+            discovered.append((pid, proc, name, ctime, time.time(), total))
+        with self._lock:
+            for pid, proc, name, ctime, stamp, total in discovered:
+                self._info[pid] = (name, ctime)
+                self._hist[pid] = deque([(stamp, total)])
+                self._procs[pid] = proc
+
         with self._lock:
             picked = []
             for pid, dq in self._hist.items():

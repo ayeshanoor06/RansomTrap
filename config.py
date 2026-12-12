@@ -28,7 +28,7 @@ RESPONSE_WINDOW_SECONDS = 2.0            # "recent writes" window used to rank p
 RESPONSE_MIN_WRITE_BYTES = 8_000         # ignore processes that wrote less than this recently
 RESPONSE_IDENTIFY_TIMEOUT = 4.0          # how long to keep looking for a suspect
 RESPONSE_COOLDOWN_SECONDS = 15.0         # minimum gap between automatic responses
-TRACKER_INTERVAL_SECONDS = 0.25          # how often process write counters are sampled
+TRACKER_INTERVAL_SECONDS = 1.0           # pause between background sweeps (a sweep itself takes 0.3-0.6 s on Windows)
 TRACKER_HISTORY_SECONDS = 30.0           # history kept to learn each process's normal rate
 
 # Never suspended or killed, whatever they write.
