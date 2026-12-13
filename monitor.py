@@ -151,7 +151,10 @@ def main() -> None:
     ap.add_argument("--no-tracker", action="store_true",
                     help="diagnostic: turn process sampling off (no response possible)")
     ap.add_argument("--no-vault", action="store_true", help="do not keep vault copies")
+    ap.add_argument("--threshold", type=int, help="override SCORE_RESPONSE_THRESHOLD for this run")
     args = ap.parse_args()
+    if args.threshold:
+        config.SCORE_RESPONSE_THRESHOLD = args.threshold
 
     config.WATCH_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -185,6 +188,7 @@ def main() -> None:
     observer.start()
     print(f"RansomTrap watching: {config.WATCH_DIR}")
     print(f"Response mode: {args.mode}")
+    print(f"Response threshold: {config.SCORE_RESPONSE_THRESHOLD}")
     if args.no_tracker:
         print("DIAGNOSTIC: process sampling is OFF, so nothing can be suspended or killed.")
     print(f"Canary files in place: {placed}")

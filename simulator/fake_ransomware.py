@@ -157,6 +157,9 @@ def restore() -> None:
 
 
 def reset() -> None:
+    if not SANDBOX.exists():
+        print("Nothing to reset: the sandbox does not exist yet.")
+        return
     require_sandbox()
     shutil.rmtree(SANDBOX, ignore_errors=True)
     print("Sandbox removed. Run 'setup' to recreate it.")
