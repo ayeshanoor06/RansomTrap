@@ -1,4 +1,4 @@
-"""RansomTrap - Phase 6: watcher + analyzer + canaries + scoring + response.
+"""RansomTrap - Phase 7: watcher + analyzer + canaries + scoring + response + vault.
 
 Run:  python monitor.py [--mode alert|suspend|kill]
 Stop: Ctrl+C (or type q + Enter)
@@ -17,6 +17,7 @@ from canary import CanaryManager
 from process_tracker import ProcessTracker
 from response import Responder
 from scorer import ThreatScorer
+from vault import NullVault, Vault
 
 
 def lag_note(path: str) -> str:
@@ -34,9 +35,10 @@ def log(kind: str, detail: str) -> None:
 
 
 class RansomTrapHandler(FileSystemEventHandler):
-    def __init__(self, analyzer: Analyzer, canary: CanaryManager):
+    def __init__(self, analyzer: Analyzer, canary: CanaryManager, vault):
         self.analyzer = analyzer
         self.canary = canary
+        self.vault = vault
 
     def on_created(self, event):
         if event.is_directory:
@@ -46,6 +48,7 @@ class RansomTrapHandler(FileSystemEventHandler):
         if self.canary.is_canary(event.src_path):
             self.canary.on_event("created", event.src_path)
             return
+        self.vault.note(event.src_path)
         self.analyzer.on_created(event.src_path)
 
     def on_modified(self, event):
@@ -55,6 +58,7 @@ class RansomTrapHandler(FileSystemEventHandler):
         if self.canary.is_canary(event.src_path):
             self.canary.on_event("modified", event.src_path)
             return
+        self.vault.note(event.src_path)
         self.analyzer.on_modified(event.src_path)
 
     def on_deleted(self, event):
@@ -73,6 +77,7 @@ class RansomTrapHandler(FileSystemEventHandler):
         if self.canary.is_canary(event.src_path):
             self.canary.on_event("moved", event.src_path)
             return
+        self.vault.note(event.dest_path)
         self.analyzer.on_moved(event.src_path, event.dest_path)
 
 
@@ -133,6 +138,7 @@ def main() -> None:
     ap.add_argument("--mode", choices=["alert", "suspend", "kill"], default=config.RESPONSE_MODE)
     ap.add_argument("--no-tracker", action="store_true",
                     help="diagnostic: turn process sampling off (no response possible)")
+    ap.add_argument("--no-vault", action="store_true", help="do not keep vault copies")
     args = ap.parse_args()
 
     config.WATCH_DIR.mkdir(parents=True, exist_ok=True)
@@ -150,12 +156,20 @@ def main() -> None:
 
     canary = CanaryManager(on_signal=route)
     placed = canary.deploy(config.WATCH_DIR)     # before the observer starts
+    canary.start_polling()                       # fast path, independent of file events
     analyzer = Analyzer(on_signal=route)
     responder.attach_analyzer(analyzer)
     known = analyzer.scan_existing(config.WATCH_DIR)
 
+    if config.VAULT_ENABLED and not args.no_vault:
+        vault = Vault(config.WATCH_DIR, config.VAULT_DIR, level_fn=scorer.current_level)
+        copied = vault.snapshot()
+        vault.start()
+    else:
+        vault, copied = NullVault(), 0
+
     observer = Observer()
-    observer.schedule(RansomTrapHandler(analyzer, canary), str(config.WATCH_DIR), recursive=True)
+    observer.schedule(RansomTrapHandler(analyzer, canary, vault), str(config.WATCH_DIR), recursive=True)
     observer.start()
     print(f"RansomTrap watching: {config.WATCH_DIR}")
     print(f"Response mode: {args.mode}")
@@ -163,6 +177,11 @@ def main() -> None:
         print("DIAGNOSTIC: process sampling is OFF, so nothing can be suspended or killed.")
     print(f"Canary files in place: {placed}")
     print(f"Baseline recorded for {known} existing file(s).")
+    if copied < 0:
+        print("VAULT: the folder already contains .locked files, so no snapshot was taken.")
+        print("       Run  python vault.py restore  first, then start the monitor again.")
+    elif copied:
+        print(f"Vault: {copied} file(s) copied to {config.VAULT_DIR}")
     print("Commands: k = kill suspended | r = resume suspended | q = quit. Ctrl+C also stops.\n")
 
     try:
@@ -172,6 +191,8 @@ def main() -> None:
     finally:
         print("\nStopping...")
         settle_suspended(responder)
+        canary.stop_polling()
+        vault.stop()
         tracker.stop()
         observer.stop()
         observer.join()
