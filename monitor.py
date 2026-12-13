@@ -5,6 +5,7 @@ Stop: Ctrl+C (or type q + Enter)
 """
 import argparse
 import os
+import threading
 import time
 from datetime import datetime
 
@@ -116,6 +117,17 @@ def command_loop(responder: Responder) -> None:
             return
 
 
+def stop_observer(observer) -> None:
+    """watchdog's stop() can block on Windows until another file event arrives,
+    so give it a few seconds and then carry on exiting."""
+    def _stop():
+        observer.stop()
+        observer.join()
+    worker = threading.Thread(target=_stop, daemon=True)
+    worker.start()
+    worker.join(timeout=3)
+
+
 def settle_suspended(responder: Responder) -> None:
     """On exit, never silently release a frozen process: ask what to do with it."""
     names = responder.suspended_summary()
@@ -194,8 +206,7 @@ def main() -> None:
         canary.stop_polling()
         vault.stop()
         tracker.stop()
-        observer.stop()
-        observer.join()
+        stop_observer(observer)
 
 
 if __name__ == "__main__":
