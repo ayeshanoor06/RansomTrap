@@ -70,3 +70,9 @@ SCORE_RESPONSE_THRESHOLD = 100   # CRITICAL: starts the response engine
 
 TRACKER_HOT_YOUNG_SECONDS = 60.0        # quick refresh covers processes younger than this, plus any that were writing
 TRACKER_HOT_MAX = 30                    # the quick refresh never reads more processes than this
+
+# ---------------- Phase 7: shadow vault ----------------
+VAULT_ENABLED = True
+VAULT_DIR = Path(r"C:\RansomTrapVault")   # must be OUTSIDE the protected folder
+VAULT_HOLD_SECONDS = 30.0                 # a change must stay unflagged this long before it is copied in
+VAULT_FREEZE_SECONDS = 120.0              # after any threat level above normal, stop updating the vault
