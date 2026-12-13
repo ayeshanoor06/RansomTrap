@@ -21,6 +21,7 @@ Limits (state these in your report):
 
 Usage:
   python vault.py status
+  python vault.py verify             compare the folder with the vault, byte for byte
   python vault.py restore            put back files that were encrypted or removed
   python vault.py restore --force    put back EVERY vaulted file that differs
 """
@@ -168,6 +169,21 @@ class Vault:
     def stop(self) -> None:
         self._stop.set()
 
+    # ---------- verify ----------
+    def verify(self):
+        """Compare every vaulted file with the protected folder by SHA-256.
+        Returns (identical, missing, different) lists of relative paths."""
+        identical, missing, different = [], [], []
+        for rel, meta in sorted(self.index.items()):
+            target = self.root / rel
+            if not target.is_file():
+                missing.append(rel)
+            elif hashlib.sha256(target.read_bytes()).hexdigest() == meta["sha256"]:
+                identical.append(rel)
+            else:
+                different.append(rel)
+        return identical, missing, different
+
     # ---------- restore ----------
     def restore(self, force: bool = False):
         """Put vaulted files back. Returns (restored, skipped) lists of relative paths."""
@@ -206,13 +222,19 @@ class Vault:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="RansomTrap shadow vault")
-    ap.add_argument("action", choices=["status", "restore"])
+    ap.add_argument("action", choices=["status", "restore", "verify"])
     ap.add_argument("--force", action="store_true", help="restore every vaulted file that differs")
     a = ap.parse_args()
     vault = Vault(config.WATCH_DIR, config.VAULT_DIR)
     if a.action == "status":
         print(f"Vault: {config.VAULT_DIR}\nProtected folder: {config.WATCH_DIR}\n"
               f"Files in vault: {len(vault.index)}")
+    elif a.action == "verify":
+        same, missing, different = vault.verify()
+        print(f"Verified against the vault: {len(same)} identical, "
+              f"{len(missing)} missing, {len(different)} different.")
+        for rel in missing + different:
+            print("  !", rel)
     else:
         restored, skipped = vault.restore(force=a.force)
         print(f"Restored {len(restored)} file(s) from the vault.")
