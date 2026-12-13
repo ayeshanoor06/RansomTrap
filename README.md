@@ -11,7 +11,7 @@ Roadmap
 [x] Phase 4: safe ransomware simulator
 [x] Phase 5: process attribution and suspend/kill
 [x] Phase 6: threat scoring engine
-[ ] Phase 7: shadow vault and restore
+[x] Phase 7: shadow vault and restore
 [ ] Phase 8: Telegram alerts
 [ ] Phase 9: live dashboard
 Setup (Windows)

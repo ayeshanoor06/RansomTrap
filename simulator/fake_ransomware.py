@@ -9,7 +9,7 @@ Safety design:
 
 Usage (from the project folder, venv active):
   python simulator/fake_ransomware.py setup      create sample files
-  python simulator/fake_ransomware.py attack     encrypt them  (--style replace|inplace, --delay 0.05)
+  python simulator/fake_ransomware.py attack     encrypt them  (--style replace|inplace, --delay 0.05, --order alphabetical|random)
   python simulator/fake_ransomware.py restore    decrypt them back
   python simulator/fake_ransomware.py reset      delete the whole sandbox
 Stop monitor.py before 'restore' and 'reset'.
@@ -117,12 +117,14 @@ def encrypt_inplace(aes: AESGCM, path: Path) -> None:
     path.rename(Path(str(path) + LOCKED))
 
 
-def attack(style: str, delay: float) -> None:
+def attack(style: str, delay: float, order: str = "alphabetical") -> None:
     require_sandbox()
     aes = load_aes()
     action = encrypt_replace if style == "replace" else encrypt_inplace
     files = list(victims())
-    print(f"[simulator] PID {os.getpid()} | style={style} | {len(files)} files")
+    if order == "random":
+        random.shuffle(files)        # canaries are no longer hit first
+    print(f"[simulator] PID {os.getpid()} | style={style} | order={order} | {len(files)} files")
     start = time.time()
     for n, f in enumerate(files, 1):
         action(aes, f)
@@ -165,11 +167,12 @@ if __name__ == "__main__":
     ap.add_argument("action", choices=["setup", "attack", "restore", "reset"])
     ap.add_argument("--style", choices=["replace", "inplace"], default="replace")
     ap.add_argument("--delay", type=float, default=0.05, help="seconds between files")
+    ap.add_argument("--order", choices=["alphabetical", "random"], default="alphabetical")
     a = ap.parse_args()
     if a.action == "setup":
         setup()
     elif a.action == "attack":
-        attack(a.style, a.delay)
+        attack(a.style, a.delay, a.order)
     elif a.action == "restore":
         restore()
     else:
