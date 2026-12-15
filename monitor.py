@@ -152,9 +152,12 @@ def main() -> None:
                     help="diagnostic: turn process sampling off (no response possible)")
     ap.add_argument("--no-vault", action="store_true", help="do not keep vault copies")
     ap.add_argument("--threshold", type=int, help="override SCORE_RESPONSE_THRESHOLD for this run")
+    ap.add_argument("--canaries", type=int, help="decoy files per folder for this run (1 to 6)")
     args = ap.parse_args()
     if args.threshold:
         config.SCORE_RESPONSE_THRESHOLD = args.threshold
+    if args.canaries:
+        config.CANARY_NAMES = config.ALL_CANARY_NAMES[:max(1, min(args.canaries, 6))]
 
     config.WATCH_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -189,6 +192,7 @@ def main() -> None:
     print(f"RansomTrap watching: {config.WATCH_DIR}")
     print(f"Response mode: {args.mode}")
     print(f"Response threshold: {config.SCORE_RESPONSE_THRESHOLD}")
+    print(f"Decoys per folder: {len(config.CANARY_NAMES)}")
     if args.no_tracker:
         print("DIAGNOSTIC: process sampling is OFF, so nothing can be suspended or killed.")
     print(f"Canary files in place: {placed}")

@@ -79,7 +79,7 @@ class Vault:
 
     @staticmethod
     def _skip(rel: Path) -> bool:
-        return rel.name in config.CANARY_NAMES or rel.name.endswith(".locked")
+        return rel.name in config.ALL_CANARY_NAMES or rel.name.endswith(".locked")
 
     def _copy(self, rel) -> None:
         src, dst = self.root / rel, self.dir / rel
@@ -99,7 +99,7 @@ class Vault:
         """Make the vault match the folder as it is now. Returns the file count,
         or -1 if the folder already contains .locked files (restore first)."""
         for p in self.root.rglob("*.locked"):
-            if p.name[: -len(".locked")] not in config.CANARY_NAMES:   # decoy leftovers are harmless
+            if p.name[: -len(".locked")] not in config.ALL_CANARY_NAMES:   # decoy leftovers are harmless
                 return -1
         current = set()
         for p in self.root.rglob("*"):
@@ -215,7 +215,7 @@ class Vault:
                     Path(leftover).unlink(missing_ok=True)
             restored.append(rel)
         for p in self.root.rglob("*.locked"):          # encrypted decoys are not worth keeping
-            if p.name[: -len(".locked")] in config.CANARY_NAMES:
+            if p.name[: -len(".locked")] in config.ALL_CANARY_NAMES:
                 p.unlink(missing_ok=True)
         return restored, skipped
 
