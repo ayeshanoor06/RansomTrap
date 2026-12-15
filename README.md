@@ -1,8 +1,32 @@
 RansomTrap
 
-A Windows ransomware early-warning prototype written in Python. It watches a protected folder, detects ransomware-like behaviour (mass file changes, sudden entropy jumps, canary file access) and, in later phases, contains the suspect process and alerts the user.
+A Windows ransomware early-warning and containment prototype written in Python. It watches a protected folder, spots ransomware-like behaviour, freezes the responsible process, and restores any files that were encrypted before it stopped.
 
-Status: in development. Test only inside a sandbox folder.
+Status: in development. Test only inside a sandbox folder. The simulator in this repo is a reversible test tool, not real malware.
+
+How it works
+Layer	What it does
+Decoy files (canaries)	Hidden bait files in every folder. Any change or removal is a strong signal. They are also polled directly every 50 ms, because Windows delivers file-change events about a second late.
+Behaviour signals	Bursts of file changes, files whose entropy suddenly jumps, new high-entropy files.
+Threat scoring	Signals carry capped points. Only a combined score of 100 starts a response, so no single noisy signal can.
+Attribution	Finds the process whose written bytes match the bytes that changed in the folder. Protected, system and multi-process (browser-like) processes are never touched. If nothing matches well, it takes no action.
+Response	Suspend first (reversible), then kill on confirmation.
+Shadow vault	Clean copies kept outside the folder; changes are held 30 s before being copied in, and the vault freezes while a threat is active, so it is never fed encrypted data. python vault.py restore and verify.
+Results (measured on a Windows laptop)
+
+Simulated attack: 37 files encrypted in random order, one file every 0.1 s, "write a new .locked file then delete the original" style. Threshold 100, 8 runs per setting, alternating.
+
+Decoys per folder	Real files lost (mean)	Range	Std dev	Restored and verified
+2	13.1 (35% of 37)	5 to 22	4.7	8 of 8
+6	4.6 (12% of 37)	1 to 9	2.4	8 of 8
+6 decoys lost fewer files in all 8 paired rounds (difference about 8.5 files, roughly 4.5 standard errors).
+Every one of the 16 runs was restored byte-for-byte from the vault (python vault.py verify).
+Once the incident starts, the right process is normally frozen in 30 to 80 ms (worst case 0.46 s).
+A single harmless decoy touch raises a warning but never freezes or kills anything.
+
+Reproduce: python benchmark.py --runs 8 --thresholds 100 --canary-counts 2,6
+
+In alphabetical order the decoys sort first, and a test attack lost 0 real files. Random order is the more realistic and harder case.
 
 Roadmap
 [x] Phase 1: folder watcher
@@ -19,7 +43,15 @@ powershell
 python -m venv venv
 venv\Scripts\activate
 pip install -r requirements.txt
-python monitor.py
-Limitations
+python simulator/fake_ransomware.py setup
+python monitor.py --mode suspend
 
-User-mode Python prototype. Fast kernel-level ransomware can outrun it, and some files may be changed before detection. Not a replacement for antivirus.
+In a second window: python simulator/fake_ransomware.py attack --order random. When a process is suspended, type k then y to kill it. Afterwards: python vault.py restore.
+
+Limitations
+User-mode Python prototype. Kernel-level or very fast ransomware can outrun it, and some files are always encrypted before detection. That is what the vault is for.
+Attribution is a heuristic (matching written volume), not proof. Several incidents were decided only because a noisier process was on the protected list. Exact attribution needs Sysmon or ETW.
+Ransomware that skips hidden files would ignore the decoys.
+The vault is on the same disk and user account; ransomware that knew about it could encrypt it too. A real product would keep it off-device or write-protected.
+Results come from a simulator with a fixed speed and file layout, on one machine.
+Not a replacement for antivirus.
