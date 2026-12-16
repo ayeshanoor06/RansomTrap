@@ -28,9 +28,15 @@ Reproduce: python benchmark.py --runs 8 --thresholds 100 --canary-counts 2,6
 
 In alphabetical order the decoys sort first, and a test attack lost 0 real files. Random order is the more realistic and harder case.
 
-Alerts (email and/or Telegram)
+Alerts (push, email and/or Telegram)
 
-Set up email with python email_setup.py (Gmail needs an app password, typed hidden and saved only to .env, which Git ignores). Telegram is optional: python telegram_setup.py. Check with python alerts.py test. You get a message when the monitor starts and stops, at SUSPICIOUS and CRITICAL threat levels, and when a process is frozen, killed, resumed, or when nothing matched. Alerts never block detection and are never sent during benchmark.py.
+Pick whatever works on your network; python net_check.py tells you which channels are reachable.
+
+Push to your phone over plain HTTPS: python ntfy_setup.py (free ntfy app, no account).
+Email: python email_setup.py (Gmail needs an app password).
+Telegram: python telegram_setup.py.
+
+Secrets are typed hidden and saved only to .env, which Git ignores. Check with python alerts.py test. You get a message when the monitor starts and stops, at SUSPICIOUS and CRITICAL threat levels, and when a process is frozen, killed, resumed, or when nothing matched. Alerts never block detection and are never sent during benchmark.py.
 
 Roadmap
 [x] Phase 1: folder watcher
