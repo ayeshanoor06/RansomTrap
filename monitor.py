@@ -13,6 +13,7 @@ from watchdog.events import FileSystemEventHandler
 from watchdog.observers import Observer
 
 import config
+from alerts import make_alerter
 from analyzer import Analyzer, print_signal
 from canary import CanaryManager
 from process_tracker import ProcessTracker
@@ -153,6 +154,7 @@ def main() -> None:
     ap.add_argument("--no-vault", action="store_true", help="do not keep vault copies")
     ap.add_argument("--threshold", type=int, help="override SCORE_RESPONSE_THRESHOLD for this run")
     ap.add_argument("--canaries", type=int, help="decoy files per folder for this run (1 to 6)")
+    ap.add_argument("--no-alerts", action="store_true", help="do not send phone alerts")
     args = ap.parse_args()
     if args.threshold:
         config.SCORE_RESPONSE_THRESHOLD = args.threshold
@@ -164,12 +166,13 @@ def main() -> None:
     tracker = ProcessTracker()
     if not args.no_tracker:
         tracker.start()
-    responder = Responder(tracker, args.mode)
+    alerter = make_alerter(disabled=args.no_alerts)
+    responder = Responder(tracker, args.mode, notify=alerter.notify)
     if args.no_tracker:
         on_critical = lambda reason: print(f">> CRITICAL ({reason}); response disabled by --no-tracker")
     else:
         on_critical = responder.trigger
-    scorer = ThreatScorer(on_critical=on_critical)
+    scorer = ThreatScorer(on_critical=on_critical, on_level_change=alerter.on_level)
     route = make_router(scorer)
 
     canary = CanaryManager(on_signal=route)
@@ -203,6 +206,7 @@ def main() -> None:
     elif copied:
         print(f"Vault: {copied} file(s) copied to {config.VAULT_DIR}")
     print("Commands: k = kill suspended | r = resume suspended | q = quit. Ctrl+C also stops.\n")
+    alerter.startup(args.mode, config.WATCH_DIR, len(config.CANARY_NAMES), config.SCORE_RESPONSE_THRESHOLD)
 
     try:
         command_loop(responder)
@@ -211,6 +215,8 @@ def main() -> None:
     finally:
         print("\nStopping...")
         settle_suspended(responder)
+        alerter.shutdown()
+        alerter.close()
         canary.stop_polling()
         vault.stop()
         tracker.stop()

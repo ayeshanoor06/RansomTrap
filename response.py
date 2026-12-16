@@ -30,9 +30,10 @@ def rlog(msg: str) -> None:
 
 
 class Responder:
-    def __init__(self, tracker: ProcessTracker, mode: str):
+    def __init__(self, tracker: ProcessTracker, mode: str, notify=None):
         self.tracker = tracker
         self.mode = mode
+        self.notify = notify or (lambda text: None)      # phone alert hook
         self.analyzer = None
         self.suspended = []                 # psutil.Process objects we froze
         self._lock = threading.Lock()
@@ -134,6 +135,7 @@ class Responder:
         self._log_writers(seen, expected)
         if suspect is None:
             rlog("LOW CONFIDENCE: no process matches the file activity, so NO ACTION was taken.")
+            self.notify("\u26A0\uFE0F Critical threat, but no process matched the file activity.\nNO ACTION was taken. Check the PC now.")
             self._finish()
             return
 
@@ -141,17 +143,24 @@ class Responder:
              f"folder changed {expected / 1024:.0f} KB (match {suspect.written / expected:.2f})")
 
         rlog("    " + self._describe(suspect.pid))
+        who = f"{suspect.name} (PID {suspect.pid})"
+        detail = (f"Wrote {suspect.written // 1024} KB; the folder changed {expected // 1024} KB "
+                  f"(match {suspect.written / expected:.2f})\n{self._describe(suspect.pid)[:160]}")
 
         tree = self._tree(suspect.pid)
         if self.mode == "alert":
             rlog("Alert-only mode: no action taken.")
+            self.notify(f"\U0001F50E Suspect found (alert-only mode, NO action taken)\n{who}\n{detail}")
             self._finish()
         elif len(tree) > config.RESPONSE_MAX_TREE_PROCESSES:
             rlog(f"REFUSED: {suspect.name} has {len(tree)} related processes "
                  f"(browser/editor-like). NO ACTION was taken.")
+            self.notify(f"\u26A0\uFE0F Suspect {who} has {len(tree)} related processes "
+                        f"(browser/editor-like). NO ACTION was taken. Check the PC.")
             self._finish()
         elif self.mode == "kill":
-            self._kill(tree)
+            killed = self._kill(tree)
+            self.notify(f"\u2620\uFE0F KILLED: {', '.join(killed) or who}\n{detail}")
             self._finish()
         else:  # suspend
             for p in tree:
@@ -163,6 +172,8 @@ class Responder:
             if self.suspended:
                 rlog("SUSPENDED: " + ", ".join(self.suspended_summary()))
                 rlog("Type  k + Enter  to KILL them (asks to confirm),  r + Enter  to RESUME them.")
+                self.notify(f"\U0001F6D1 FROZEN: {', '.join(self.suspended_summary())}\n{detail}\n"
+                            f"On the PC: type k then y to kill it, or r to resume it.")
             else:
                 self._finish()
 
@@ -174,15 +185,18 @@ class Responder:
         except psutil.Error:
             return []
 
-    def _kill(self, procs: list) -> None:
+    def _kill(self, procs: list) -> list:
+        killed = []
         for p in reversed(procs):            # children first
             try:
                 name = p.name()
                 p.kill()
+                killed.append(f"{name} (PID {p.pid})")
                 rlog(f"KILLED {name} PID {p.pid}")
             except psutil.Error as e:
                 rlog(f"Could not kill PID {p.pid}: {e}")
         psutil.wait_procs(procs, timeout=3)
+        return killed
 
     # ---------- user commands ----------
     def kill_suspended(self) -> None:
@@ -190,7 +204,8 @@ class Responder:
             print("Nothing is suspended.")
             return
         procs, self.suspended = self.suspended, []
-        self._kill(procs)
+        killed = self._kill(procs)
+        self.notify(f"\u2620\uFE0F KILLED on your command: {', '.join(killed)}")
         self._finish()
 
     def resume_all(self) -> None:
@@ -203,4 +218,5 @@ class Responder:
             except psutil.Error as e:
                 rlog(f"Could not resume PID {p.pid}: {e}")
         self.suspended = []
+        self.notify("\u25B6\uFE0F Suspended process(es) were resumed.")
         self._finish()

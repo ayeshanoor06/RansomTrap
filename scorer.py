@@ -18,8 +18,9 @@ import config
 
 
 class ThreatScorer:
-    def __init__(self, on_critical):
+    def __init__(self, on_critical, on_level_change=None):
         self.on_critical = on_critical      # called with a reason string at CRITICAL
+        self.on_level_change = on_level_change   # called as (level, score, breakdown)
         self.level = "normal"
         self.score = 0
         self._events = deque()              # (monotonic time, signal name, points)
@@ -43,6 +44,8 @@ class ThreatScorer:
             ts = datetime.now().strftime("%H:%M:%S.%f")[:-3]
             print(f"[{ts}] ## THREAT    {level.upper()}  score {score}/"
                   f"{config.SCORE_RESPONSE_THRESHOLD}  ({breakdown})", flush=True)
+        if changed and level != "normal" and self.on_level_change:
+            self.on_level_change(level, score, breakdown)
         if level == "critical":
             self.on_critical(f"threat score {score}: {breakdown}")
         return score

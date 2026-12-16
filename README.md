@@ -28,6 +28,10 @@ Reproduce: python benchmark.py --runs 8 --thresholds 100 --canary-counts 2,6
 
 In alphabetical order the decoys sort first, and a test attack lost 0 real files. Random order is the more realistic and harder case.
 
+Alerts (email and/or Telegram)
+
+Set up email with python email_setup.py (Gmail needs an app password, typed hidden and saved only to .env, which Git ignores). Telegram is optional: python telegram_setup.py. Check with python alerts.py test. You get a message when the monitor starts and stops, at SUSPICIOUS and CRITICAL threat levels, and when a process is frozen, killed, resumed, or when nothing matched. Alerts never block detection and are never sent during benchmark.py.
+
 Roadmap
 [x] Phase 1: folder watcher
 [x] Phase 2: entropy and burst detection
@@ -36,7 +40,7 @@ Roadmap
 [x] Phase 5: process attribution and suspend/kill
 [x] Phase 6: threat scoring engine
 [x] Phase 7: shadow vault and restore
-[ ] Phase 8: Telegram alerts
+[ ] Phase 8: phone alerts (email, Telegram)
 [ ] Phase 9: live dashboard
 Setup (Windows)
 powershell

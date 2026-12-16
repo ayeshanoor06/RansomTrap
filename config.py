@@ -82,3 +82,10 @@ VAULT_ENABLED = True
 VAULT_DIR = Path(r"C:\RansomTrapVault")   # must be OUTSIDE the protected folder
 VAULT_HOLD_SECONDS = 30.0                 # a change must stay unflagged this long before it is copied in
 VAULT_FREEZE_SECONDS = 120.0              # after any threat level above normal, stop updating the vault
+
+# ---------------- Phase 8: phone alerts (Telegram) ----------------
+# The token and chat ID live in .env (never in this file). Set up with: python telegram_setup.py
+ALERTS_ENABLED = True
+ALERT_ON_WATCH = False            # WATCH is low-level noise; SUSPICIOUS and CRITICAL always alert
+ALERT_ON_START_STOP = True        # "RansomTrap started / stopped" messages
+ALERT_DEDUP_SECONDS = 30.0        # an identical message is not sent twice within this time
