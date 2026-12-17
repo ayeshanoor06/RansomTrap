@@ -50,16 +50,20 @@ class ThreatScorer:
             self.on_critical(f"threat score {score}: {breakdown}")
         return score
 
-    def current_level(self) -> str:
-        """The level right now, after old signals have expired."""
+    def snapshot(self):
+        """(score, level, breakdown) right now, after old signals have expired."""
         now = time.monotonic()
         with self._lock:
             cutoff = now - config.SCORE_WINDOW_SECONDS
             while self._events and self._events[0][0] < cutoff:
                 self._events.popleft()
-            score, _ = self._compute()
+            score, breakdown = self._compute()
             self.score, self.level = score, self._level_for(score)
-            return self.level
+            return score, self.level, breakdown
+
+    def current_level(self) -> str:
+        """The level right now, after old signals have expired."""
+        return self.snapshot()[1]
 
     def _compute(self):
         totals, counts = Counter(), Counter()

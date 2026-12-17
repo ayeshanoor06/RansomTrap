@@ -1,7 +1,8 @@
 """RansomTrap alerts by email and/or Telegram (standard library only).
 
-Secrets live in a .env file that Git ignores. Set up either channel (or both):
-    python email_setup.py        (recommended: works on almost any network)
+Secrets live in a .env file that Git ignores. Set up any channel (or several):
+    python ntfy_setup.py         (push to your phone over plain HTTPS)
+    python email_setup.py
     python telegram_setup.py
 Check with   python alerts.py status   and   python alerts.py test
 
@@ -15,6 +16,7 @@ import queue
 import smtplib
 import socket
 import ssl
+import subprocess
 import sys
 import threading
 import time
@@ -22,6 +24,7 @@ import urllib.error
 import urllib.request
 from email.message import EmailMessage
 from pathlib import Path
+from urllib.parse import urlparse
 
 import config
 
@@ -54,6 +57,19 @@ def update_env(values: dict) -> None:
     ENV_FILE.write_text("\n".join(keep) + "\n", encoding="utf-8")
 
 
+def git_ignores_env() -> None:
+    """Warn if Git would upload .env (it holds your secrets)."""
+    try:
+        result = subprocess.run(["git", "check-ignore", "-q", ".env"], cwd=ROOT,
+                                stderr=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+    except FileNotFoundError:
+        return
+    if result.returncode == 0:
+        print("Good: Git ignores .env, so your secrets will not be uploaded to GitHub.")
+    elif result.returncode == 1:
+        print("WARNING: Git is NOT ignoring .env. Add a line  .env  to .gitignore before you commit!")
+
+
 def _setting(name: str):
     return os.environ.get(name) or load_env().get(name)
 
@@ -72,6 +88,13 @@ def get_email_settings():
     s["EMAIL_SMTP_PORT"] = int(s["EMAIL_SMTP_PORT"] or 587)
     s["EMAIL_SECURITY"] = (s["EMAIL_SECURITY"] or "starttls").lower()
     return s
+
+
+def get_ntfy_settings():
+    topic = _setting("NTFY_TOPIC")
+    if not topic:
+        return None
+    return {"topic": topic, "server": (_setting("NTFY_SERVER") or "https://ntfy.sh").rstrip("/")}
 
 
 # ---------------------------------------------------------------- Telegram
@@ -151,6 +174,11 @@ def send_email(settings: dict, subject: str, body: str, urgent: bool = False) ->
             server.login(user, password)
             server.send_message(message)
         return {"ok": True, "error": None, "permanent": False, "retry_after": None}
+    except smtplib.SMTPServerDisconnected:
+        return {"ok": False, "permanent": False, "retry_after": None,
+                "error": "the connection was closed before the mail server answered. A network "
+                         "firewall, a VPN or antivirus 'mail scanning' is probably interfering "
+                         "(run  python net_check.py  to see which channels your network allows)"}
     except smtplib.SMTPAuthenticationError:
         return {"ok": False, "permanent": True, "retry_after": None,
                 "error": "the mail server rejected the login (wrong address or app password?)"}
@@ -172,9 +200,55 @@ class EmailSender:
         return send_email(self.settings, f"RansomTrap: {title}", text, urgent)
 
 
+class NtfySender:
+    """Push notifications through ntfy (https://ntfy.sh): plain HTTPS, no account needed.
+    Anyone who knows the topic name can read it, so the topic is a long random string."""
+    name = "ntfy"
+    gap = 0.5
+    PERMANENT = (400, 401, 403, 404)
+    # (text to look for, priority, emoji tag), first match wins
+    RULES = [("PROBABLE RANSOMWARE", "urgent", "rotating_light"), ("FROZEN", "urgent", "octagonal_sign"),
+             ("KILLED", "high", "skull"), ("NO ACTION", "high", "warning"), ("Suspicious", "high", "warning"),
+             ("Suspect found", "high", "mag"), ("resumed", "default", "arrow_forward"),
+             ("started", "low", "white_check_mark"), ("stopped", "low", "stop_button")]
+
+    def __init__(self, topic: str, server: str = "https://ntfy.sh"):
+        self.topic, self.server = topic, server.rstrip("/")
+
+    def send(self, text: str) -> dict:
+        if not self.server.startswith("https://") and urlparse(self.server).hostname not in LOCAL_HOSTS:
+            return {"ok": False, "permanent": True, "retry_after": None,
+                    "error": "refusing to send alerts over unencrypted HTTP"}
+        first = (text.splitlines() or ["alert"])[0]
+        title = "RansomTrap: " + first.encode("ascii", "ignore").decode().strip()   # headers must be ASCII
+        priority, tag = "default", ""
+        for needle, pri, emoji in self.RULES:
+            if needle in text:
+                priority, tag = pri, emoji
+                break
+        headers = {"Title": title, "Priority": priority}
+        if tag:
+            headers["Tags"] = tag
+        request = urllib.request.Request(f"{self.server}/{self.topic}", data=text.encode("utf-8"),
+                                         headers=headers, method="POST")
+        try:
+            with urllib.request.urlopen(request, timeout=15):
+                pass
+            return {"ok": True, "error": None, "permanent": False, "retry_after": None}
+        except urllib.error.HTTPError as err:
+            retry = err.headers.get("Retry-After")
+            return {"ok": False, "error": f"ntfy answered HTTP {err.code}",
+                    "permanent": err.code in self.PERMANENT,
+                    "retry_after": float(retry) if retry and retry.isdigit() else None}
+        except (urllib.error.URLError, OSError) as err:
+            return {"ok": False, "permanent": False, "retry_after": None,
+                    "error": f"network problem: {err}"}
+
+
 # ---------------------------------------------------------------- alert delivery
 class NullAlerter:
     """Used when alerts are off or not configured."""
+    channel_names = []
     def notify(self, text): pass
     def on_level(self, level, score, breakdown): pass
     def startup(self, mode, path, decoys, threshold): pass
@@ -187,6 +261,7 @@ class QueuedAlerter:
 
     def __init__(self, sender):
         self.sender = sender
+        self.channel_names = [sender.name]
         self.host = socket.gethostname()
         self.sent = 0
         self.dropped = 0
@@ -276,6 +351,7 @@ class MultiAlerter:
 
     def __init__(self, channels):
         self.channels = channels
+        self.channel_names = [name for c in channels for name in c.channel_names]
 
     def notify(self, text): [c.notify(text) for c in self.channels]
     def on_level(self, level, score, breakdown): [c.on_level(level, score, breakdown) for c in self.channels]
@@ -296,8 +372,12 @@ def make_alerter(disabled: bool = False):
     if email:
         channels.append(QueuedAlerter(EmailSender(email)))
         names.append(f"email to {email['EMAIL_TO']}")
+    ntfy = get_ntfy_settings()
+    if ntfy:
+        channels.append(QueuedAlerter(NtfySender(ntfy["topic"], ntfy["server"])))
+        names.append("ntfy push")
     if not channels:
-        print("Alerts: not set up (run  python email_setup.py  to enable them).")
+        print("Alerts: not set up (run  python ntfy_setup.py  or  python email_setup.py  to enable them).")
         return NullAlerter()
     print("Alerts enabled: " + ", ".join(names))
     return channels[0] if len(channels) == 1 else MultiAlerter(channels)
@@ -313,14 +393,20 @@ def main() -> None:
         print("Email:    ", f"set (from {email['EMAIL_USER']} to {email['EMAIL_TO']} via "
                             f"{email['EMAIL_SMTP_HOST']}:{email['EMAIL_SMTP_PORT']})" if email else "NOT set")
         print("Telegram: ", f"set (token ends with ...{token[-4:]}, chat {chat})" if token and chat else "NOT set")
+        ntfy = get_ntfy_settings()
+        print("ntfy:     ", f"set (topic {ntfy['topic']} on {ntfy['server']})" if ntfy else "NOT set")
     elif action == "test":
-        if not email and not (token and chat):
-            sys.exit("Nothing is set up yet. Run:  python email_setup.py")
+        ntfy = get_ntfy_settings()
+        if not email and not (token and chat) and not ntfy:
+            sys.exit("Nothing is set up yet. Run:  python ntfy_setup.py  (or email_setup.py)")
         host = socket.gethostname()
         if email:
             r = send_email(email, "RansomTrap: test message", f"RansomTrap test message. Email alerts work.\nHost: {host}")
             print("Email: test message sent. Check your inbox (and the spam folder)." if r["ok"]
                   else f"Email: could not send: {r['error']}")
+        if ntfy:
+            r = NtfySender(ntfy["topic"], ntfy["server"]).send(f"RansomTrap test message. Push alerts work.\nHost: {host}")
+            print("ntfy: test message sent. Check your phone." if r["ok"] else f"ntfy: could not send: {r['error']}")
         if token and chat:
             r = telegram_call(token, "sendMessage", {"chat_id": chat, "text": f"RansomTrap test message.\nHost: {host}"})
             print("Telegram: test message sent." if r["ok"] else f"Telegram: could not send: {r['error']}")

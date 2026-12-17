@@ -89,3 +89,7 @@ ALERTS_ENABLED = True
 ALERT_ON_WATCH = False            # WATCH is low-level noise; SUSPICIOUS and CRITICAL always alert
 ALERT_ON_START_STOP = True        # "RansomTrap started / stopped" messages
 ALERT_DEDUP_SECONDS = 30.0        # an identical message is not sent twice within this time
+
+# ---------------- Phase 9: live dashboard ----------------
+DASHBOARD_ENABLED = True
+DASHBOARD_PORT = 8765             # listens on 127.0.0.1 only; tries the next 9 ports if busy

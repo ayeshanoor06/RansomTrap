@@ -98,7 +98,7 @@ def start_monitor(threshold, canaries):
     sim("reset")
     sim("setup")
     mon = Proc(["monitor.py", "--mode", "suspend", "--threshold", str(threshold),
-                "--canaries", str(canaries), "--no-alerts"])
+                "--canaries", str(canaries), "--no-alerts", "--no-dashboard"])
     if not mon.wait_for(r"^Commands:", 60):
         print("  monitor did not start. Its output:")
         for _, ln in mon.lines[-15:]:

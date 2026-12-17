@@ -28,6 +28,10 @@ Reproduce: python benchmark.py --runs 8 --thresholds 100 --canary-counts 2,6
 
 In alphabetical order the decoys sort first, and a test attack lost 0 real files. Random order is the more realistic and harder case.
 
+Live dashboard
+
+python monitor.py --mode suspend --open-dashboard opens http://127.0.0.1:8765 in your browser. It shows the threat meter, an incident timeline (files encrypted over time, which goes flat at the moment the process is frozen), the flagged process and its evidence, decoys touched, what RansomTrap did, and raw file activity. It is read-only, listens on 127.0.0.1 only, and rejects requests with a foreign Host header. File times on the timeline come from the files' own modification times, so Windows' delayed change notifications do not distort the curve.
+
 Alerts (push, email and/or Telegram)
 
 Pick whatever works on your network; python net_check.py tells you which channels are reachable.

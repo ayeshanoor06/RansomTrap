@@ -1,4 +1,4 @@
-"""RansomTrap - Phase 7: watcher + analyzer + canaries + scoring + response + vault.
+"""RansomTrap - Phase 9: watcher + analyzer + canaries + scoring + response + vault + dashboard.
 
 Run:  python monitor.py [--mode alert|suspend|kill]
 Stop: Ctrl+C (or type q + Enter)
@@ -7,6 +7,7 @@ import argparse
 import os
 import threading
 import time
+import webbrowser
 from datetime import datetime
 
 from watchdog.events import FileSystemEventHandler
@@ -16,10 +17,14 @@ import config
 from alerts import make_alerter
 from analyzer import Analyzer, print_signal
 from canary import CanaryManager
+from dashboard import Dashboard, NullDashboard
 from process_tracker import ProcessTracker
 from response import Responder
 from scorer import ThreatScorer
 from vault import NullVault, Vault
+
+
+DASH = NullDashboard()          # replaced in main() when the dashboard is on
 
 
 def lag_note(path: str) -> str:
@@ -34,6 +39,7 @@ def lag_note(path: str) -> str:
 def log(kind: str, detail: str) -> None:
     ts = datetime.now().strftime("%H:%M:%S.%f")[:-3]
     print(f"[{ts}] {kind:<9} {detail}", flush=True)
+    DASH.file(kind, detail.split("   [lag")[0])
 
 
 class RansomTrapHandler(FileSystemEventHandler):
@@ -87,6 +93,7 @@ def make_router(scorer: ThreatScorer):
     """Print every signal and feed it to the threat scorer."""
     def route(name: str, detail: str) -> None:
         print_signal(name, detail)
+        DASH.signal(name, detail)         # before the scorer, so the incident exists first
         scorer.add(name, detail)
     return route
 
@@ -147,6 +154,7 @@ def settle_suspended(responder: Responder) -> None:
 
 
 def main() -> None:
+    global DASH
     ap = argparse.ArgumentParser(description="RansomTrap monitor")
     ap.add_argument("--mode", choices=["alert", "suspend", "kill"], default=config.RESPONSE_MODE)
     ap.add_argument("--no-tracker", action="store_true",
@@ -155,6 +163,9 @@ def main() -> None:
     ap.add_argument("--threshold", type=int, help="override SCORE_RESPONSE_THRESHOLD for this run")
     ap.add_argument("--canaries", type=int, help="decoy files per folder for this run (1 to 6)")
     ap.add_argument("--no-alerts", action="store_true", help="do not send phone alerts")
+    ap.add_argument("--no-dashboard", action="store_true", help="do not start the live dashboard")
+    ap.add_argument("--dashboard-port", type=int, help="first port to try (default from config.py)")
+    ap.add_argument("--open-dashboard", action="store_true", help="open the dashboard in your browser")
     args = ap.parse_args()
     if args.threshold:
         config.SCORE_RESPONSE_THRESHOLD = args.threshold
@@ -167,12 +178,21 @@ def main() -> None:
     if not args.no_tracker:
         tracker.start()
     alerter = make_alerter(disabled=args.no_alerts)
-    responder = Responder(tracker, args.mode, notify=alerter.notify)
+    if args.no_dashboard or not config.DASHBOARD_ENABLED:
+        DASH = NullDashboard()
+    else:
+        DASH = Dashboard(args.mode, args.dashboard_port)
+    responder = Responder(tracker, args.mode, notify=alerter.notify,
+                          on_state=lambda state, **info: DASH.response(state, **info))
     if args.no_tracker:
         on_critical = lambda reason: print(f">> CRITICAL ({reason}); response disabled by --no-tracker")
     else:
         on_critical = responder.trigger
-    scorer = ThreatScorer(on_critical=on_critical, on_level_change=alerter.on_level)
+    def level_changed(level, score, breakdown):
+        alerter.on_level(level, score, breakdown)
+        DASH.level_changed(level, score, breakdown)
+
+    scorer = ThreatScorer(on_critical=on_critical, on_level_change=level_changed)
     route = make_router(scorer)
 
     canary = CanaryManager(on_signal=route)
@@ -188,6 +208,14 @@ def main() -> None:
         vault.start()
     else:
         vault, copied = NullVault(), 0
+
+    protected = sum(1 for path in analyzer.baseline if os.path.basename(path) not in config.ALL_CANARY_NAMES)
+    DASH.attach(scorer=scorer, vault=vault, alert_names=alerter.channel_names, protected_files=protected)
+    try:
+        dashboard_url = DASH.start()
+    except OSError as err:
+        print(f"Dashboard could not start: {err}")
+        DASH, dashboard_url = NullDashboard(), ""
 
     observer = Observer()
     observer.schedule(RansomTrapHandler(analyzer, canary, vault), str(config.WATCH_DIR), recursive=True)
@@ -205,6 +233,10 @@ def main() -> None:
         print("       Run  python vault.py restore  first, then start the monitor again.")
     elif copied:
         print(f"Vault: {copied} file(s) copied to {config.VAULT_DIR}")
+    if dashboard_url:
+        print(f"Dashboard: {dashboard_url}   (open it in your browser)")
+        if args.open_dashboard:
+            webbrowser.open(dashboard_url)
     print("Commands: k = kill suspended | r = resume suspended | q = quit. Ctrl+C also stops.\n")
     alerter.startup(args.mode, config.WATCH_DIR, len(config.CANARY_NAMES), config.SCORE_RESPONSE_THRESHOLD)
 
@@ -217,6 +249,7 @@ def main() -> None:
         settle_suspended(responder)
         alerter.shutdown()
         alerter.close()
+        DASH.stop()
         canary.stop_polling()
         vault.stop()
         tracker.stop()

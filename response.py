@@ -30,10 +30,11 @@ def rlog(msg: str) -> None:
 
 
 class Responder:
-    def __init__(self, tracker: ProcessTracker, mode: str, notify=None):
+    def __init__(self, tracker: ProcessTracker, mode: str, notify=None, on_state=None):
         self.tracker = tracker
         self.mode = mode
         self.notify = notify or (lambda text: None)      # phone alert hook
+        self.on_state = on_state or (lambda state, **info: None)   # dashboard hook
         self.analyzer = None
         self.suspended = []                 # psutil.Process objects we froze
         self._lock = threading.Lock()
@@ -45,6 +46,27 @@ class Responder:
             self.protected.update(p.pid for p in psutil.Process().parents())
         except psutil.Error:
             pass
+
+    def _state(self, state: str, **info) -> None:
+        try:
+            self.on_state(state, **info)
+        except Exception:
+            pass                              # the dashboard must never break the response
+
+    @staticmethod
+    def _exe(pid: int):
+        try:
+            return psutil.Process(pid).exe()
+        except psutil.Error:
+            return None
+
+    @staticmethod
+    def _parent_text(pid: int):
+        try:
+            parent = psutil.Process(pid).parent()
+            return f"{parent.name()} (PID {parent.pid})" if parent else None
+        except psutil.Error:
+            return None
 
     def attach_analyzer(self, analyzer) -> None:
         self.analyzer = analyzer
@@ -136,6 +158,7 @@ class Responder:
         if suspect is None:
             rlog("LOW CONFIDENCE: no process matches the file activity, so NO ACTION was taken.")
             self.notify("\u26A0\uFE0F Critical threat, but no process matched the file activity.\nNO ACTION was taken. Check the PC now.")
+            self._state("unmatched")
             self._finish()
             return
 
@@ -144,6 +167,9 @@ class Responder:
 
         rlog("    " + self._describe(suspect.pid))
         who = f"{suspect.name} (PID {suspect.pid})"
+        self._state("suspect", name=suspect.name, pid=suspect.pid, written_kb=suspect.written // 1024,
+                    folder_kb=expected // 1024, ratio=f"{suspect.written / expected:.2f}",
+                    exe=self._exe(suspect.pid), parent=self._parent_text(suspect.pid))
         detail = (f"Wrote {suspect.written // 1024} KB; the folder changed {expected // 1024} KB "
                   f"(match {suspect.written / expected:.2f})\n{self._describe(suspect.pid)[:160]}")
 
@@ -151,16 +177,19 @@ class Responder:
         if self.mode == "alert":
             rlog("Alert-only mode: no action taken.")
             self.notify(f"\U0001F50E Suspect found (alert-only mode, NO action taken)\n{who}\n{detail}")
+            self._state("alert_only", name=suspect.name, pid=suspect.pid)
             self._finish()
         elif len(tree) > config.RESPONSE_MAX_TREE_PROCESSES:
             rlog(f"REFUSED: {suspect.name} has {len(tree)} related processes "
                  f"(browser/editor-like). NO ACTION was taken.")
             self.notify(f"\u26A0\uFE0F Suspect {who} has {len(tree)} related processes "
                         f"(browser/editor-like). NO ACTION was taken. Check the PC.")
+            self._state("refused", name=suspect.name, pid=suspect.pid, related=len(tree))
             self._finish()
         elif self.mode == "kill":
             killed = self._kill(tree)
             self.notify(f"\u2620\uFE0F KILLED: {', '.join(killed) or who}\n{detail}")
+            self._state("killed", name=suspect.name, pid=suspect.pid, who=', '.join(killed) or who)
             self._finish()
         else:  # suspend
             for p in tree:
@@ -174,6 +203,7 @@ class Responder:
                 rlog("Type  k + Enter  to KILL them (asks to confirm),  r + Enter  to RESUME them.")
                 self.notify(f"\U0001F6D1 FROZEN: {', '.join(self.suspended_summary())}\n{detail}\n"
                             f"On the PC: type k then y to kill it, or r to resume it.")
+                self._state("frozen", name=suspect.name, pid=suspect.pid, who=', '.join(self.suspended_summary()))
             else:
                 self._finish()
 
@@ -206,6 +236,7 @@ class Responder:
         procs, self.suspended = self.suspended, []
         killed = self._kill(procs)
         self.notify(f"\u2620\uFE0F KILLED on your command: {', '.join(killed)}")
+        self._state("killed", who=', '.join(killed))
         self._finish()
 
     def resume_all(self) -> None:
@@ -219,4 +250,5 @@ class Responder:
                 rlog(f"Could not resume PID {p.pid}: {e}")
         self.suspended = []
         self.notify("\u25B6\uFE0F Suspended process(es) were resumed.")
+        self._state("resumed")
         self._finish()
