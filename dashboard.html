@@ -1,0 +1,426 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RansomTrap</title>
+<style>
+  :root {
+    --paper: #F3F5F8;
+    --panel: #FFFFFF;
+    --ink: #14213D;
+    --muted: #55617A;
+    --line: #D5DBE5;
+    --calm: #1D7F6E;
+    --watch: #A66A00;
+    --alarm: #C62F2F;
+    --ice: #2563C9;
+    --calm-tint: #E3F1EE;
+    --watch-tint: #FBF0D9;
+    --susp-tint: #FADFD0;
+    --alarm-tint: #F6D6D6;
+    --ice-tint: #DDE8FA;
+    --text: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    --numbers: "Bahnschrift", "Segoe UI Variable Display", "Arial Narrow", sans-serif;
+    --mono: Consolas, "Cascadia Mono", "Courier New", monospace;
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--paper); }
+  body { margin: 0; color: var(--ink); font: 16px/1.5 var(--text); }
+  :focus-visible { outline: 3px solid var(--ice); outline-offset: 2px; }
+  main { max-width: 1180px; margin: 0 auto; padding: 28px 24px 56px; }
+  h1, h2, h3, p { margin: 0; }
+  h2 { font-size: 15px; font-weight: 650; color: var(--muted); margin-bottom: 10px; }
+
+  header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+  h1 { font-size: 26px; font-weight: 700; letter-spacing: -0.01em; }
+  .watching { color: var(--muted); margin-top: 2px; overflow-wrap: anywhere; }
+  .live { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; padding-top: 6px; }
+  .live i { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); display: inline-block; }
+  .live.on i { background: var(--calm); }
+  .live.off i { background: var(--alarm); }
+
+  section { margin-top: 30px; }
+  .rule { border-top: 1px solid var(--line); padding-top: 22px; }
+
+  /* threat meter */
+  .threat-top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  .level { font: 700 34px/1.1 var(--numbers); letter-spacing: 0.005em; }
+  .score { font: 500 18px var(--numbers); color: var(--muted); }
+  .meter { position: relative; height: 26px; margin-top: 12px; border-radius: 4px; overflow: hidden; display: flex; background: var(--panel); border: 1px solid var(--line); }
+  .meter .seg { height: 100%; }
+  .meter .fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; transition: width .25s ease-out, background-color .25s; }
+  .meter .mark { position: absolute; top: -1px; bottom: -1px; width: 2px; background: var(--ink); }
+  .ticks { position: relative; height: 22px; margin-top: 4px; font-size: 13px; color: var(--muted); }
+  .ticks span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+  .ticks span.edge-l { transform: none; }
+  .ticks span.edge-r { transform: translateX(-100%); }
+  .why { color: var(--muted); margin-top: 6px; min-height: 1.5em; }
+
+  /* hero: incident timeline */
+  .hero { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 24px 24px 12px; transition: background-color .3s, border-color .3s; }
+  .hero.s-active { background: var(--alarm-tint); border-color: #E0A9A9; }
+  .hero.s-frozen, .hero.s-killed { background: var(--ice-tint); border-color: #A9C0EA; }
+  .hero.s-unresolved { background: var(--watch-tint); border-color: #E6CF9B; }
+  .headline { font: 700 clamp(26px, 4.2vw, 40px)/1.1 var(--numbers); letter-spacing: -0.005em; }
+  .subline { margin-top: 8px; color: var(--ink); max-width: 70ch; }
+  .chart { display: block; width: 100%; height: auto; margin-top: 14px; }
+  .chart text { font: 12px var(--text); fill: var(--muted); }
+  .chart .axis { stroke: var(--muted); stroke-width: 1; }
+  .chart .grid { stroke: var(--line); stroke-width: 1; }
+  .chart .curve { fill: none; stroke: var(--alarm); stroke-width: 3; stroke-linejoin: round; }
+  .chart .area { fill: var(--alarm); opacity: .12; }
+  .chart .m-line { stroke-width: 1.5; stroke-dasharray: 5 4; }
+  .chart .empty { font-size: 14px; }
+
+  /* two columns */
+  .cols { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 36px; }
+  @media (max-width: 860px) { .cols { grid-template-columns: 1fr; gap: 28px; } }
+  .stack > * + * { margin-top: 26px; }
+
+  .proc-name { font: 700 28px/1.15 var(--numbers); overflow-wrap: anywhere; }
+  .proc-pid { color: var(--muted); font-weight: 400; font-size: 18px; }
+  .pill { display: inline-block; margin-left: 8px; padding: 1px 10px; border-radius: 999px; font: 600 14px var(--text); vertical-align: middle; }
+  .pill.suspect { background: var(--watch-tint); color: var(--watch); }
+  .pill.frozen, .pill.killed { background: var(--ice-tint); color: var(--ice); }
+  .pill.resumed, .pill.unresolved { background: var(--line); color: var(--muted); }
+  .proc-line { margin-top: 8px; }
+  .path { font: 14px/1.4 var(--mono); color: var(--muted); overflow-wrap: anywhere; margin-top: 6px; }
+  .hint { margin-top: 10px; padding: 8px 12px; background: var(--ice-tint); border-radius: 6px; }
+  .quiet { color: var(--muted); }
+  .facts p + p { margin-top: 6px; }
+
+  ul.feed { list-style: none; margin: 0; padding: 0; }
+  ul.feed li { display: grid; grid-template-columns: 96px 1fr; gap: 12px; padding: 7px 0 7px 12px; border-left: 4px solid var(--line); border-top: 1px solid var(--line); }
+  ul.feed li:first-child { border-top: 0; }
+  ul.feed li.alarm { border-left-color: var(--alarm); }
+  ul.feed li.warn { border-left-color: var(--watch); }
+  ul.feed li.ice { border-left-color: var(--ice); }
+  ul.feed .t { font: 13px var(--mono); color: var(--muted); padding-top: 2px; }
+  ul.feed .x { overflow-wrap: anywhere; }
+  ul.files { max-height: 300px; overflow: auto; }
+  ul.files li { grid-template-columns: 96px 1fr; padding: 3px 0 3px 12px; border-top: 0; }
+  ul.files .x { font: 13px/1.4 var(--mono); }
+  ul.files li.warn .x { color: var(--ink); }
+  ul.files li.dim .x { color: var(--muted); }
+  .feeds > * + * { margin-top: 28px; }
+
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>RansomTrap</h1>
+      <p class="watching" id="watching">Waiting for the monitor...</p>
+    </div>
+    <div class="live" id="live" role="status"><i></i><span id="live-text">Connecting</span></div>
+  </header>
+
+  <section class="rule" aria-labelledby="h-threat">
+    <h2 id="h-threat">Threat level</h2>
+    <div class="threat-top">
+      <div class="level" id="level">Calm</div>
+      <div class="score" id="score">score 0 of 100</div>
+    </div>
+    <div class="meter" id="meter" aria-hidden="true">
+      <div class="seg" style="width:23.1%; background:var(--calm-tint)"></div>
+      <div class="seg" style="width:23.1%; background:var(--watch-tint)"></div>
+      <div class="seg" style="width:30.8%; background:var(--susp-tint)"></div>
+      <div class="seg" style="width:23%;   background:var(--alarm-tint)"></div>
+      <div class="fill" id="fill"></div>
+      <div class="mark" id="mark" style="left:76.9%"></div>
+    </div>
+    <div class="ticks" id="ticks" aria-hidden="true"></div>
+    <p class="why" id="why"></p>
+  </section>
+
+  <section aria-labelledby="h-hero">
+    <h2 id="h-hero">Incident timeline</h2>
+    <div class="hero s-none" id="hero">
+      <p class="headline" id="headline" aria-live="polite">All quiet.</p>
+      <p class="subline" id="subline"></p>
+      <svg class="chart" id="chart" viewBox="0 0 920 270" role="img" aria-label="Files encrypted over time"></svg>
+    </div>
+  </section>
+
+  <section class="cols rule">
+    <div class="stack">
+      <div aria-labelledby="h-proc">
+        <h2 id="h-proc">Process</h2>
+        <div id="proc"></div>
+      </div>
+      <div aria-labelledby="h-net">
+        <h2 id="h-net">Safety net</h2>
+        <div class="facts" id="net"></div>
+      </div>
+    </div>
+    <div class="feeds">
+      <div aria-labelledby="h-did">
+        <h2 id="h-did">What RansomTrap did</h2>
+        <ul class="feed" id="did"></ul>
+      </div>
+      <div aria-labelledby="h-files">
+        <h2 id="h-files">File activity</h2>
+        <ul class="feed files" id="files" tabindex="0"></ul>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+(function () {
+  "use strict";
+  var SVGNS = "http://www.w3.org/2000/svg";
+  var $ = function (id) { return document.getElementById(id); };
+  var state = null, receivedAt = 0, actions = [], files = [], dirty = true;
+  var SCALE = 130;                                   // meter runs from 0 to 130 points
+
+  var LEVEL_WORDS = { normal: "Calm", watch: "Watch", suspicious: "Suspicious", critical: "Critical" };
+  var LEVEL_COLORS = { normal: "var(--calm)", watch: "var(--watch)", suspicious: "var(--alarm)", critical: "var(--alarm)" };
+  var SIGNAL_PHRASES = {
+    CANARY: function (n) { return plural(n, "decoy file touched", "decoy files touched"); },
+    BURST: function () { return "a burst of file changes"; },
+    ENTROPY_JUMP: function (n) { return plural(n, "file turned random", "files turned random"); },
+    HIGH_ENTROPY_NEW: function (n) { return plural(n, "new random-looking file", "new random-looking files"); }
+  };
+  var STATUS_WORDS = { suspect: "Suspect", frozen: "Frozen", killed: "Killed", resumed: "Resumed",
+                       refused: "Not stopped", unmatched: "Not stopped", alert_only: "Not stopped", unresolved: "Not stopped" };
+
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+  function svg(tag, attrs, text) {
+    var e = document.createElementNS(SVGNS, tag);
+    for (var k in attrs) e.setAttribute(k, attrs[k]);
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+  function plural(n, one, many) { return n + " " + (n === 1 ? one : many); }
+  function fmtSeconds(s) { return (s < 10 ? s.toFixed(2) : s.toFixed(1)) + " s"; }
+  function clock(t) {
+    var d = new Date(t * 1000), p = function (n, w) { return String(n).padStart(w || 2, "0"); };
+    return p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds()) + "." + p(d.getMilliseconds(), 3);
+  }
+  function serverNow() { return state ? state.now + (Date.now() - receivedAt) / 1000 : 0; }
+
+  /* ---------- connection ---------- */
+  function setLive(on) {
+    $("live").className = "live " + (on ? "on" : "off");
+    $("live-text").textContent = on ? "Live" : "Reconnecting";
+  }
+  function connect() {
+    var es = new EventSource("/events");
+    es.onopen = function () { setLive(true); };
+    es.onerror = function () { setLive(false); };
+    es.onmessage = function (e) { handle(JSON.parse(e.data)); };
+  }
+  function handle(msg) {
+    if (msg.type === "hello") {
+      state = msg.state; receivedAt = Date.now();
+      actions = msg.actions.slice(); files = msg.files.slice();
+    } else if (msg.type === "state") {
+      state = msg.state; receivedAt = Date.now();
+    } else if (msg.type === "event") {
+      var lane = msg.lane === "actions" ? actions : files;
+      lane.push(msg.event);
+      if (lane.length > 300) lane.shift();
+    }
+    dirty = true;
+  }
+
+  /* ---------- meter ---------- */
+  function renderThreat() {
+    var t = state.threat, m = state.monitor;
+    var level = $("level");
+    level.textContent = LEVEL_WORDS[t.level] || t.level;
+    level.style.color = LEVEL_COLORS[t.level] || "var(--ink)";
+    $("score").textContent = "score " + t.score + " of " + m.threshold;
+    var fill = $("fill");
+    fill.style.width = Math.min(100, t.score / SCALE * 100) + "%";
+    fill.style.backgroundColor = t.level === "normal" ? "var(--calm)" : t.level === "watch" ? "var(--watch)" : "var(--alarm)";
+    $("mark").style.left = (m.threshold / SCALE * 100) + "%";
+
+    var ticks = $("ticks");
+    var marks = [[0, "0", "edge-l"], [m.levels[0], "watch", ""], [m.levels[1], "suspicious", ""],
+                 [m.threshold, "RansomTrap acts at " + m.threshold, "edge-r"]];
+    var nodes = marks.map(function (mk) {
+      var s = el("span", mk[2], mk[1]);
+      s.style.left = (mk[0] / SCALE * 100) + "%";
+      return s;
+    });
+    ticks.replaceChildren.apply(ticks, nodes);
+
+    var parts = [], re = /(\w+) x(\d+)/g, found;
+    while ((found = re.exec(t.breakdown || "")) !== null) {
+      parts.push(SIGNAL_PHRASES[found[1]] ? SIGNAL_PHRASES[found[1]](+found[2]) : found[2] + " " + found[1]);
+    }
+    $("why").textContent = parts.length ? "Because of: " + parts.join(", ") + "." : "No suspicious activity right now.";
+  }
+
+  /* ---------- headline and chart ---------- */
+  function describe(s) {
+    var inc = s.incident, m = s.monitor, n = inc ? inc.file_times.length : 0;
+    var total = m.protected_files || n;
+    var vault = m.vault_files ? " The vault holds clean copies of " + plural(m.vault_files, "file", "files") + "." : "";
+    if (!inc) {
+      return { cls: "none", head: "All quiet.",
+               sub: "Watching " + plural(total, "file", "files") + " and " + plural(m.decoys_per_folder, "hidden decoy", "hidden decoys") + " in every folder." };
+    }
+    var end = inc.end || serverNow(), span = Math.max(0, end - inc.start);
+    var enc = plural(n, "file", "files");
+    switch (inc.status) {
+      case "active":
+        return { cls: "active", head: "Possible attack in progress.", sub: enc + " encrypted so far, " + fmtSeconds(span) + " after the first change." };
+      case "frozen":
+        return { cls: "frozen", head: "Contained in " + fmtSeconds(span) + ".", sub: n + " of " + total + " files were encrypted before the process was frozen." + vault };
+      case "killed":
+        return { cls: "killed", head: "Contained and stopped in " + fmtSeconds(span) + ".", sub: n + " of " + total + " files were encrypted before the process was stopped." + vault };
+      case "resumed":
+        return { cls: "unresolved", head: "The frozen process was resumed.", sub: enc + " were encrypted before it was frozen." + vault };
+      case "unresolved":
+        return { cls: "unresolved", head: "Threat detected, but nothing was stopped.", sub: enc + " encrypted so far. Check the monitor window." + vault };
+      default:
+        return { cls: "unresolved", head: "The last incident has ended.", sub: enc + " encrypted over " + fmtSeconds(span) + "." + vault };
+    }
+  }
+
+  function niceStep(span) {
+    var steps = [0.25, 0.5, 1, 2, 5, 10, 20, 30, 60];
+    for (var i = 0; i < steps.length; i++) if (span / steps[i] <= 7) return steps[i];
+    return 120;
+  }
+
+  function renderChart(s) {
+    var chart = $("chart"), inc = s.incident;
+    var W = 920, H = 270, L = 48, R = 16, T = 30, B = 36, pw = W - L - R, ph = H - T - B;
+    var nodes = [];
+    if (!inc) {
+      nodes.push(svg("line", { "class": "axis", x1: L, y1: T + ph, x2: L + pw, y2: T + ph }));
+      nodes.push(svg("text", { "class": "empty", x: L + pw / 2, y: T + ph / 2, "text-anchor": "middle" },
+                     "No incident yet. A curve of encrypted files appears here if files start changing."));
+      chart.replaceChildren.apply(chart, nodes);
+      return;
+    }
+    var end = inc.end || serverNow();
+    var times = inc.file_times.map(function (t) { return Math.max(0, t - inc.start); });
+    var span = Math.max(2, (end - inc.start) + 0.3, times.length ? times[times.length - 1] + 0.2 : 0);
+    var count = times.length, yMax = Math.max(5, Math.ceil(count / 5) * 5);
+    var X = function (t) { return L + t / span * pw; };
+    var Y = function (c) { return T + ph - c / yMax * ph; };
+
+    var step = niceStep(span);
+    for (var t = 0; t <= span + 1e-9; t += step) {
+      nodes.push(svg("line", { "class": "grid", x1: X(t), y1: T, x2: X(t), y2: T + ph }));
+      nodes.push(svg("text", { x: X(t), y: T + ph + 18, "text-anchor": "middle" }, (+t.toFixed(2)) + " s"));
+    }
+    [0, yMax / 2, yMax].forEach(function (c) {
+      nodes.push(svg("line", { "class": "grid", x1: L, y1: Y(c), x2: L + pw, y2: Y(c) }));
+      nodes.push(svg("text", { x: L - 8, y: Y(c) + 4, "text-anchor": "end" }, String(Math.round(c))));
+    });
+    nodes.push(svg("line", { "class": "axis", x1: L, y1: T + ph, x2: L + pw, y2: T + ph }));
+    nodes.push(svg("text", { x: L + pw, y: H - 4, "text-anchor": "end" }, "seconds since the first change"));
+    nodes.push(svg("text", { x: L - 8, y: 16, "text-anchor": "end" }, "files encrypted"));
+
+    // stepped curve: each file lifts the line, and it goes flat at the end
+    var d = "M" + X(0) + "," + Y(0), line = d, c = 0;
+    times.forEach(function (r) { line += " L" + X(r) + "," + Y(c); c += 1; line += " L" + X(r) + "," + Y(c); });
+    var stopAt = inc.end ? Math.min(span, inc.end - inc.start) : Math.min(span, end - inc.start);
+    line += " L" + X(Math.max(stopAt, times.length ? times[times.length - 1] : 0)) + "," + Y(count);
+    nodes.push(svg("path", { "class": "area", d: line + " L" + X(Math.max(stopAt, times.length ? times[times.length - 1] : 0)) + "," + Y(0) + " Z" }));
+    nodes.push(svg("path", { "class": "curve", d: line }));
+
+    // markers
+    var marks = [];
+    if (inc.critical_at) marks.push([inc.critical_at - inc.start, "response starts", "var(--watch)"]);
+    if (inc.frozen_at) marks.push([inc.frozen_at - inc.start, inc.status === "killed" ? "stopped" : "frozen", "var(--ice)"]);
+    marks.forEach(function (mk, i) {
+      var x = X(Math.min(Math.max(mk[0], 0), span));
+      nodes.push(svg("line", { "class": "m-line", x1: x, y1: T - 8, x2: x, y2: T + ph, stroke: mk[2] }));
+      nodes.push(svg("text", { x: x + (x > L + pw - 90 ? -6 : 6), y: T - 12 + (i % 2) * 0, "text-anchor": x > L + pw - 90 ? "end" : "start",
+                               style: "fill:" + mk[2] + "; font-weight:600" }, mk[1] + " at " + fmtSeconds(Math.max(mk[0], 0))));
+    });
+    chart.replaceChildren.apply(chart, nodes);
+  }
+
+  function renderHero() {
+    var d = describe(state);
+    $("hero").className = "hero s-" + d.cls;
+    $("headline").textContent = d.head;
+    $("subline").textContent = d.sub;
+    renderChart(state);
+  }
+
+  /* ---------- process and safety net ---------- */
+  function renderProcess() {
+    var box = $("proc"), p = state.process, nodes = [];
+    if (!p) {
+      nodes.push(el("p", "quiet", "No process has been flagged."));
+    } else {
+      var title = el("p", "proc-name", p.name || "unknown");
+      if (p.pid) title.appendChild(el("span", "proc-pid", "  PID " + p.pid));
+      title.appendChild(el("span", "pill " + (p.status === "suspect" ? "suspect" : p.status === "frozen" || p.status === "killed" ? p.status : "unresolved"),
+                           STATUS_WORDS[p.status] || p.status));
+      nodes.push(title);
+      if (p.written_kb !== undefined && p.written_kb !== null) {
+        nodes.push(el("p", "proc-line", "It wrote " + p.written_kb + " KB while the protected folder changed " + p.folder_kb + " KB (match " + p.ratio + ")."));
+      }
+      if (p.exe) nodes.push(el("p", "path", p.exe));
+      if (p.parent) nodes.push(el("p", "path", "started by " + p.parent));
+      if (p.status === "frozen") {
+        nodes.push(el("p", "hint", "It is frozen, not stopped. In the monitor window type k then y to kill it, or r to let it continue."));
+      }
+    }
+    var inc = state.incident, decoys = inc ? inc.decoys : 0;
+    nodes.push(el("p", "proc-line", decoys ? "Decoy files touched: " + decoys + "." : "No decoy files have been touched."));
+    box.replaceChildren.apply(box, nodes);
+  }
+
+  function renderNet() {
+    var m = state.monitor, box = $("net"), nodes = [];
+    nodes.push(el("p", "", m.vault_files ? "Vault: clean copies of " + plural(m.vault_files, "file", "files") + " are stored outside the folder. Put them back with python vault.py restore."
+                                         : "The vault is off, so encrypted files could not be restored."));
+    nodes.push(el("p", "", m.alerts.length ? "Alerts go to: " + m.alerts.join(", ") + "." : "Alerts are off. Set one up with python ntfy_setup.py."));
+    nodes.push(el("p", "", "Response mode is " + m.mode + (m.mode === "suspend" ? ": a flagged process is frozen, then you choose." : m.mode === "kill" ? ": a flagged process is killed at once." : ": nothing is stopped automatically.")));
+    box.replaceChildren.apply(box, nodes);
+  }
+
+  /* ---------- feeds ---------- */
+  function renderFeed(listEl, items, limit, empty) {
+    var shown = items.slice(-limit).reverse(), nodes = [];
+    if (!shown.length) { var li = el("li", "dim"); li.appendChild(el("span", "t", "")); li.appendChild(el("span", "x quiet", empty)); nodes.push(li); }
+    shown.forEach(function (ev) {
+      var li = el("li", ev.tone || "dim");
+      li.appendChild(el("span", "t", clock(ev.t)));
+      li.appendChild(el("span", "x", ev.text));
+      nodes.push(li);
+    });
+    listEl.replaceChildren.apply(listEl, nodes);
+  }
+
+  /* ---------- main loop ---------- */
+  function renderAll() {
+    if (!state) return;
+    $("watching").textContent = "Watching " + state.monitor.watch_dir + ". Response mode: " + state.monitor.mode + ".";
+    renderThreat();
+    renderHero();
+    renderProcess();
+    renderNet();
+    renderFeed($("did"), actions, 60, "Nothing to report yet.");
+    renderFeed($("files"), files, 100, "No file activity since the monitor started.");
+  }
+  function tick() {
+    var running = state && state.incident && state.incident.status === "active";
+    if (dirty || running) { renderAll(); dirty = false; }
+  }
+  window.__dash = { handle: handle, renderAll: renderAll, describe: describe, tick: tick };
+  if (typeof EventSource !== "undefined") { connect(); }
+  setInterval(tick, 150);
+})();
+</script>
+</body>
+</html>
