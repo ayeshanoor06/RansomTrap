@@ -16,10 +16,10 @@ Results (measured on a Windows laptop)
 
 Simulated attack: 37 files encrypted in random order, one file every 0.1 s, "write a new .locked file then delete the original" style. Threshold 100, 8 runs per setting, alternating.
 
-Decoys per folder	Real files lost (mean)	Range	Std dev	Restored and verified
-2	13.1 (35% of 37)	5 to 22	4.7	8 of 8
-6	4.6 (12% of 37)	1 to 9	2.4	8 of 8
-6 decoys lost fewer files in all 8 paired rounds (difference about 8.5 files, roughly 4.5 standard errors).
+Decoys per folder	Real files lost (mean)	Range	Std dev (n-1)	Restored and verified
+2	13.1 (35% of 37)	5 to 22	5.1	8 of 8
+6	4.6 (12% of 37)	1 to 9	2.6	8 of 8
+6 decoys lost fewer files in all 8 paired rounds (difference about 8.5 files, about 4 standard errors; sign test p = 0.008).
 Every one of the 16 runs was restored byte-for-byte from the vault (python vault.py verify).
 Once the incident starts, the right process is normally frozen in 30 to 80 ms (worst case 0.46 s).
 A single harmless decoy touch raises a warning but never freezes or kills anything.
@@ -50,8 +50,8 @@ Roadmap
 [x] Phase 5: process attribution and suspend/kill
 [x] Phase 6: threat scoring engine
 [x] Phase 7: shadow vault and restore
-[ ] Phase 8: phone alerts (email, Telegram)
-[ ] Phase 9: live dashboard
+[x] Phase 8: phone alerts (email, Telegram)
+[x] Phase 9: live dashboard
 Setup (Windows)
 powershell
 python -m venv venv

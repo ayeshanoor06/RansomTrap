@@ -79,7 +79,8 @@ class Vault:
 
     @staticmethod
     def _skip(rel: Path) -> bool:
-        return rel.name in config.ALL_CANARY_NAMES or rel.name.endswith(".locked")
+        return (rel.name in config.ALL_CANARY_NAMES or rel.name in config.IGNORED_FILES
+                or rel.name.endswith(".locked"))
 
     def _copy(self, rel) -> None:
         src, dst = self.root / rel, self.dir / rel

@@ -93,3 +93,5 @@ ALERT_DEDUP_SECONDS = 30.0        # an identical message is not sent twice withi
 # ---------------- Phase 9: live dashboard ----------------
 DASHBOARD_ENABLED = True
 DASHBOARD_PORT = 8765             # listens on 127.0.0.1 only; tries the next 9 ports if busy
+
+IGNORED_FILES = ("SANDBOX_OK.txt",)       # test-harness files that are not user data (never vaulted)

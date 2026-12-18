@@ -141,7 +141,7 @@
     <div class="hero s-none" id="hero">
       <p class="headline" id="headline" aria-live="polite">All quiet.</p>
       <p class="subline" id="subline"></p>
-      <svg class="chart" id="chart" viewBox="0 0 920 270" role="img" aria-label="Files encrypted over time"></svg>
+      <svg class="chart" id="chart" viewBox="0 0 920 285" role="img" aria-label="Files encrypted over time"></svg>
     </div>
   </section>
 
@@ -206,6 +206,7 @@
     var d = new Date(t * 1000), p = function (n, w) { return String(n).padStart(w || 2, "0"); };
     return p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds()) + "." + p(d.getMilliseconds(), 3);
   }
+  function clockShort(t) { return clock(t).slice(0, 8); }
   function serverNow() { return state ? state.now + (Date.now() - receivedAt) / 1000 : 0; }
 
   /* ---------- connection ---------- */
@@ -264,6 +265,11 @@
 
   /* ---------- headline and chart ---------- */
   function describe(s) {
+    var d = describeCore(s);
+    if (s.incident && s.incident.status !== "active") d.sub += " It started at " + clockShort(s.incident.start) + ".";
+    return d;
+  }
+  function describeCore(s) {
     var inc = s.incident, m = s.monitor, n = inc ? inc.file_times.length : 0;
     var total = m.protected_files || n;
     var vault = m.vault_files ? " The vault holds clean copies of " + plural(m.vault_files, "file", "files") + "." : "";
@@ -297,7 +303,7 @@
 
   function renderChart(s) {
     var chart = $("chart"), inc = s.incident;
-    var W = 920, H = 270, L = 48, R = 16, T = 30, B = 36, pw = W - L - R, ph = H - T - B;
+    var W = 920, H = 285, L = 48, R = 16, T = 46, B = 36, pw = W - L - R, ph = H - T - B;
     var nodes = [];
     if (!inc) {
       nodes.push(svg("line", { "class": "axis", x1: L, y1: T + ph, x2: L + pw, y2: T + ph }));
@@ -324,7 +330,7 @@
     });
     nodes.push(svg("line", { "class": "axis", x1: L, y1: T + ph, x2: L + pw, y2: T + ph }));
     nodes.push(svg("text", { x: L + pw, y: H - 4, "text-anchor": "end" }, "seconds since the first change"));
-    nodes.push(svg("text", { x: L - 8, y: 16, "text-anchor": "end" }, "files encrypted"));
+    nodes.push(svg("text", { x: 4, y: 14, "text-anchor": "start" }, "files encrypted"));
 
     // stepped curve: each file lifts the line, and it goes flat at the end
     var d = "M" + X(0) + "," + Y(0), line = d, c = 0;
@@ -340,8 +346,8 @@
     if (inc.frozen_at) marks.push([inc.frozen_at - inc.start, inc.status === "killed" ? "stopped" : "frozen", "var(--ice)"]);
     marks.forEach(function (mk, i) {
       var x = X(Math.min(Math.max(mk[0], 0), span));
-      nodes.push(svg("line", { "class": "m-line", x1: x, y1: T - 8, x2: x, y2: T + ph, stroke: mk[2] }));
-      nodes.push(svg("text", { x: x + (x > L + pw - 90 ? -6 : 6), y: T - 12 + (i % 2) * 0, "text-anchor": x > L + pw - 90 ? "end" : "start",
+      nodes.push(svg("line", { "class": "m-line", x1: x, y1: T - 14, x2: x, y2: T + ph, stroke: mk[2] }));
+      nodes.push(svg("text", { x: x + (x > L + pw - 90 ? -6 : 6), y: T - 18, "text-anchor": x > L + pw - 90 ? "end" : "start",
                                style: "fill:" + mk[2] + "; font-weight:600" }, mk[1] + " at " + fmtSeconds(Math.max(mk[0], 0))));
     });
     chart.replaceChildren.apply(chart, nodes);
